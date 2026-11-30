@@ -5,7 +5,18 @@ from datetime import date
 from .paths import atomic_write_text
 
 SAVED = "Saved answers"
-KEPT = ("Confirmed skills", "Achievements", SAVED)  # told by the user, not read from the resume ("Achievements" is the fact bank)
+PINNED = "Pinned bullets"  # `- p1: <employer> - <fact>`: always that employer's first bullet on a rebuilt resume, reworded per job
+KEPT = ("Confirmed skills", "Achievements", PINNED, SAVED)  # told by the user, not read from the resume ("Achievements" is the fact bank)
+
+
+def pinned(sections: dict) -> dict[str, tuple[str, str]]:
+    """{p1: (employer, bullet)} from the "## Pinned bullets" section text."""
+    out = {}
+    for k, v in _fields(sections.get(PINNED, "").splitlines()).items():
+        org, sep, text = v.partition(" - ")
+        if re.fullmatch(r"p\d{1,2}", k) and sep and org.strip() and text.strip():
+            out[k] = (org.strip(), text.strip())
+    return out
 SAVED_NOTE = "<!-- Managed by JobAgent. Edit from Telegram (Profile & answers) or carefully by hand. -->\n"
 KEY_RE = re.compile(r"^[a-z0-9_]{1,40}$")
 JOB_RE = re.compile(r"^[a-z0-9-]{1,80}$")

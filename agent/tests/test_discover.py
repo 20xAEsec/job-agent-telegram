@@ -302,6 +302,12 @@ def test_site_row_to_candidate():
     assert sites._cand({"site": "linkedin", "job_url": "https://www.linkedin.com/jobs/view/2", "max_amount": 90000.0, "currency": "EUR"}, "USD")["salary_max"] is None
 
 
+def test_posted_date_is_saved_only_if_it_is_a_date(tmp_path):
+    for i, (given, kept) in enumerate([("2026-11-28", "2026-11-28"), ("2026-11-28T10:00:00Z", "2026-11-28T10:00:00Z"), ("--yesterday", None)]):
+        jid = store.new_job(tmp_path, f"https://example.test/jobs/{i}", "discovery", given)["job_id"]
+        assert store.meta(tmp_path, jid).get("posted") == kept
+
+
 def test_site_budgets_rotation_and_backoff(tmp_path, monkeypatch):
     import logging
 

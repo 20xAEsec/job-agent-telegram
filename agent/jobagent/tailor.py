@@ -16,7 +16,7 @@ from .profile import JOB_RE
 MAX_WORDS = 250
 
 
-FACT_SECTIONS = ("Summary", "Experience", "Skills", "Confirmed skills", "Achievements", "Education")  # never Saved answers
+FACT_SECTIONS = ("Summary", "Experience", "Skills", "Confirmed skills", "Achievements", profile.PINNED, "Education")  # never Saved answers
 
 
 def _settings(d: Path) -> dict:
@@ -151,13 +151,15 @@ def _ats(d: Path, j: Path, plan: dict) -> dict:
     bank = _read_bank(d, texts)
     secs = profile.show(d)["sections"] if (d / "profile.md").exists() else {}
     facts = "\n".join([*texts.values(), *(secs.get(k, "") for k in FACT_SECTIONS)])
+    pins = profile.pinned(secs)
     ach = {k: v for k, v in profile._fields(secs.get("Achievements", "").splitlines()).items() if re.fullmatch(r"a\d{1,2}", k) and v.strip()}
+    ach |= {k: t for k, (_, t) in pins.items()}  # a pinned bullet is a source like an achievement, used as is
     try:
         an = json.loads((j / "analysis.json").read_text("utf-8"))
     except (OSError, ValueError):
         an = {}
     kws, years = ats.keywords(an), (_settings(d).get("filters") or {}).get("years_experience")
-    ats.check_plan(plan, bank, kws, facts, ach, [years] if isinstance(years, int) else [])
+    ats.check_plan(plan, bank, kws, facts, ach, [years] if isinstance(years, int) else [], pins)
     contact = profile._fields(secs.get("Contact", "").splitlines())
     r = ats.compose(plan, bank, contact, ach, j / "resume.pdf", _paper(_base(d)))
     (j / "resume.docx").unlink(missing_ok=True)  # left from an earlier non-ATS run: the PDF is the resume now

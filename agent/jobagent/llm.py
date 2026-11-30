@@ -204,7 +204,8 @@ def _in_analyze(d: Path, job: str, extra: dict) -> dict:
 def _bank_facts(d: Path) -> dict:
     secs = _sections(d)
     ach = {k: v for k, v in profile._fields(secs.get("Achievements", "").splitlines()).items() if re.fullmatch(r"a\d{1,2}", k) and v.strip()}
-    return {"confirmed_skills": secs.get("Confirmed skills", "").strip(), "achievements": ach}
+    pins = [{"src": k, "employer": o, "text": t} for k, (o, t) in profile.pinned(secs).items()]
+    return {"confirmed_skills": secs.get("Confirmed skills", "").strip(), "achievements": ach, **({"pinned": pins} if pins else {})}
 
 
 def _in_tailor_ats(d: Path, job: str, extra: dict) -> dict:
@@ -452,9 +453,10 @@ def _facts_text(d: Path, texts: dict) -> str:
 
 def _acc_tailor_ats(d: Path, job: str, ans: dict, extra: dict) -> dict:
     _, bank, facts, ach = _truth(d)
-    years = (_settings(d).get("filters") or {}).get("years_experience")
+    years, pins = (_settings(d).get("filters") or {}).get("years_experience"), profile.pinned(_sections(d))
     try:
-        ats.check_plan(ans, bank, ats.keywords(_analysis(d, job)), facts, ach, [years] if isinstance(years, int) else [])
+        ats.check_plan(ans, bank, ats.keywords(_analysis(d, job)), facts, ach | {k: t for k, (_, t) in pins.items()},
+                       [years] if isinstance(years, int) else [], pins)
     except DocError as e:
         raise Rejected(str(e).split("; ")) from e
     atomic_write_json(store.jdir(d, job) / "tailor_plan.json", {k: ans[k] for k in ("pages", "headline", "summary", "skills", "roles", "education", "certifications") if k in ans})
@@ -468,6 +470,12 @@ def _acc_tailor_edit(d: Path, job: str, ans: dict, extra: dict) -> dict:
         check_edits(o.get("units", []), plan, o["tailoring"])
     except DocError as e:
         raise Rejected([str(e)]) from e
+    # A summary never claims a seniority level the user's own resumes do not show (no line bank here: their resume text)
+    held, kws, kind = ats.norm(_facts_text(d, tailor._texts(d))), ats.keywords(_analysis(d, job)), {u["uid"]: u.get("kind") for u in o.get("units", [])}
+    bad = sorted({w for e in plan["edits"] if isinstance(e, dict) and kind.get(e.get("uid")) == "summary"
+                  for w in ats.claimed_levels(str(e.get("new_text", "")), held, kws)})
+    if bad:
+        raise Rejected([f"the summary claims a level the user never held ({', '.join(bad)}); call them by the work they did, without seniority words their resumes do not have"])
     atomic_write_json(store.jdir(d, job) / "tailor_plan.json", plan)
     return {}
 

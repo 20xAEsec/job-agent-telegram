@@ -435,7 +435,7 @@ export function createApp(o: { token: string; run?: Run; exec?: Parameters<typeo
       c.jobs = take.map(x => ({ job_id: x.job_id, title: short([x.company, x.title].filter(Boolean).join(' · ') || x.job_id, 80), url: x.url, details: {} }))
     })
     for (const x of take) {
-      const q = agent.enqueue({ kind: 'job', job_id: x.job_id, title: short([x.company, x.title].filter(Boolean).join(' · '), 80), payload: { url: x.url, source: 'discovery', parent: key, ...(x.tier && x.tier !== 'exact' ? { tier: x.tier } : {}) } })
+      const q = agent.enqueue({ kind: 'job', job_id: x.job_id, title: short([x.company, x.title].filter(Boolean).join(' · '), 80), payload: { url: x.url, source: 'discovery', parent: key, ...(x.posted || x.posted_day ? { posted: String(x.posted || x.posted_day) } : {}), ...(x.tier && x.tier !== 'exact' ? { tier: x.tier } : {}) } })
       if (q.existing) card(c => { const l = c.jobs.find(j => j.job_id === x.job_id); if (l) l.final = { emoji: '🕒', text: 'Already in line from an earlier search.' } })
     }
     finishSearchIfDone(key)
@@ -942,6 +942,7 @@ export function createApp(o: { token: string; run?: Run; exec?: Parameters<typeo
     await run(['boards', 'add', c.ats ?? 'greenhouse', slug])
     return { company: String(c.company), open_jobs: c.open_jobs ?? undefined }
   }
+  const hasResume = (id: string) => existsSync(join(jobDir(id), 'resume.pdf'))
   const savedOf = (id: string) => existsSync(join(jobDir(id), 'review.json')) ? 'review' as const : existsSync(join(jobDir(id), 'kit.json')) ? 'kit' as const : undefined
   // Waiting reviews were tailored without the newest facts. A job with a task running or queued is left to it.
   const waitingReviews = () => allJobs().filter(j => j.status === 'AWAITING_APPROVAL' && !busyJob(j.id)).map(j => j.id)
@@ -1052,12 +1053,12 @@ export function createApp(o: { token: string; run?: Run; exec?: Parameters<typeo
 ${esc(jobTitle(j))}
 ${note(skipNoted(r[0]))}`, rows: [[{ text: '📋 Jobs', data: 'J:a:0' }, { text: '🏠 Home', data: 'm:home' }]] }
     }
-    if ((m = /^j:(v|rt|any|x|sk|o|ap|kit|rc|fu|zz|pr|go|of|dl|dx):([0-9a-f]{8})(?::([iorg]))?$/.exec(data))) {
+    if ((m = /^j:(v|rt|rr|any|x|sk|o|ap|kit|cv|rc|fu|zz|pr|go|of|dl|dx):([0-9a-f]{8})(?::([iorg]))?$/.exec(data))) {
       const id = findJob(m[2]), j = id ? readJob(id) : null
       if (!id || !j || j.deleted) return 'That job no longer exists.'
       const onCard = cards.all().some(c => c.msg === msg)
       const running = busyJob(id)
-      const detail = async () => P.jobPage(readJob(id)!, { saved: savedOf(id), usedPct: usedBy(id), running: busyJob(id), hasForm: F.openForms().some(f => f.job_id === id), outcome: readOutcomes()[id] })
+      const detail = async () => P.jobPage(readJob(id)!, { saved: savedOf(id), resume: hasResume(id), usedPct: usedBy(id), running: busyJob(id), hasForm: F.openForms().some(f => f.job_id === id), outcome: readOutcomes()[id] })
       if (m[1] === 'v') return detail()
       if (m[1] === 'dl') return P.deletePage(j)
       if (m[1] === 'dx') {
@@ -1072,6 +1073,11 @@ ${note(skipNoted(r[0]))}`, rows: [[{ text: '📋 Jobs', data: 'J:a:0' }, { text:
         return P.jobsPage(allJobs(), 'a', 0, readOutcomes())
       }
       if (m[1] === 'kit') { await sendKitFiles(id); return kitPage(j, readKit(id)) }
+      if (m[1] === 'cv') {
+        if (!hasResume(id)) return 'There is no resume for this job yet.'
+        await api.sendDocument(chat, new InputFile(join(jobDir(id), 'resume.pdf')), { caption: `📄 Resume made for ${jobTitle(j)}`, disable_notification: true })
+        toast.text = '📄 Sent below'; return undefined
+      }
       if (m[1] === 'zz') { writeJson(FOLLOW_FILE, { ...readJson<P.FollowState>(FOLLOW_FILE, {}), [id]: { snooze_until: new Date(Date.now() + 7 * 86_400_000).toISOString() } }); toast.text = '⏰ I will ask again in a week'; return { text: `${heading('⏰', 'Asking again in a week')}\n${esc(jobTitle(j))}`, rows: [nav('J:d:0')] } }
       if (m[1] === 'pr') {
         if (running) return 'I am already working on it.'
@@ -1134,6 +1140,14 @@ ${SKIP_ASK}`, rows: [...pairs(skipWhy(m[2], 'j'), 3), ...p.rows] }
           await editAt(chat, sent.message_id, handoffDonePage(j, r))
         }).catch(e => logError('handoff failed', e)).finally(() => { formOpen = false })
         toast.text = '🖥 Opening it on your computer'
+        return onCard ? undefined : detail()
+      }
+      if (m[1] === 'rr') {
+        if (running) return 'I am already working on it.'
+        if (!P.REDO_RESUME.includes(j.status)) return 'Only a kit or an application waiting for review can get a new resume.'
+        kitSent.delete(id) // a kit is sent again once its new resume is ready
+        requestChange(id, 'SYSTEM: the user asked to redo the resume from scratch. Re-tailor the resume, re-run the dry fill, rebuild the review and send it again.')
+        toast.text = '🔄 Rebuilding your resume. Watch the card below.'
         return onCard ? undefined : detail()
       }
       if (m[1] === 'rt') { if (running) return 'I am already working on it.'; continueJob(id, 'retry'); toast.text = '🔄 On it. Watch the new card below.'; return onCard ? undefined : detail() }
@@ -1382,7 +1396,7 @@ ${SKIP_ASK}`, rows: [...pairs(skipWhy(m[2], 'j'), 3), ...p.rows] }
         const id = str(b.id, 80), j = readJob(id)
         if (!j || j.deleted) throw new Error('That job no longer exists.')
         const running = busyJob(id), hasForm = F.openForms().some(f => f.job_id === id)
-        const pg = P.jobPage(j, { saved: savedOf(id), usedPct: usedBy(id), running, hasForm, outcome: readOutcomes()[id] })
+        const pg = P.jobPage(j, { saved: savedOf(id), resume: hasResume(id), usedPct: usedBy(id), running, hasForm, outcome: readOutcomes()[id] })
         return { running, has_form: hasForm, used_pct: usedBy(id) ?? null, actions: [...pageButtons(pg.rows.flat()), ...(pg.rows.flat().some(b => 'data' in b && b.data === `j:dl:${code(id)}`) ? [{ text: '🗑 Delete', data: `j:dx:${code(id)}`, style: 'danger', confirm: P.deleteWarning(j) }] : [])], kit: j.status === 'KIT_READY' ? readKit(id) : null, code: code(id) }
       }
       case 'view:settings': {

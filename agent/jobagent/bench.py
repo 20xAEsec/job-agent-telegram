@@ -44,7 +44,8 @@ def _candidate(d: Path, j: Path) -> tuple[dict, str]:
 def _claude(name: str, stdin: str, model: str) -> dict | None:
     """One tool-less call, the same flags as app/src/llm.ts claudeArgs (json output instead of stream-json)."""
     args = ["claude", "-p", "--output-format", "json", "--model", model, "--tools", "", "--strict-mcp-config", "--safe-mode",
-            "--system-prompt-file", str(PROMPTS / f"{name}.md"), "--json-schema", re.sub(r"\s+", " ", (PROMPTS / f"{name}.schema.json").read_text("utf-8")),
+            "--system-prompt-file", str(PROMPTS / f"{name}.md"),
+            *(["--append-system-prompt-file", str(PROMPTS / "resume_process.md")] if name in ("tailor_ats", "tailor_edit", "revise") else []), "--json-schema", re.sub(r"\s+", " ", (PROMPTS / f"{name}.schema.json").read_text("utf-8")),
             "--no-session-persistence"]
     try:
         r = subprocess.run(args, input=stdin, capture_output=True, text=True, encoding="utf-8", timeout=600)

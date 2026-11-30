@@ -236,6 +236,9 @@ main:focus{outline:none}
 .job .meta{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:var(--step--2);color:var(--ink-faint)}
 .table{width:100%;border-collapse:collapse}
 .table th{font-size:var(--step--2);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-faint);font-weight:600;text-align:left;padding:10px 12px;border-bottom:1px solid var(--hairline)}
+.th-sort{all:unset;cursor:pointer;color:inherit;letter-spacing:inherit;text-transform:inherit;font-weight:inherit;white-space:nowrap}
+.th-sort:hover,.table th[aria-sort$="ending"] .th-sort{color:var(--ink)}
+.th-sort:focus-visible{outline:2px solid rgba(53,200,240,.95);outline-offset:3px;border-radius:8px}
 .table td{padding:12px;border-bottom:1px solid rgba(200,244,255,.05);vertical-align:middle}
 .table tbody tr{cursor:pointer;transition:background .2s}
 .table tbody tr:hover{background:rgba(53,200,240,.05)}
@@ -657,6 +660,8 @@ function reviewDetail(j) {
 }
 
 // ---- Jobs ----
+// A date without a time (job sites; end-of-day stamps from some boards) can only be counted in days.
+const postedAgo = t => { if (!t) return '—'; if (t.length > 10 && !t.includes('T23:59:59')) return ago(t); const n = Math.floor((Date.now() - new Date(`${t.slice(0, 10)}T00:00`)) / 864e5); return n < 1 ? 'today' : `${n} d ago` }
 const GROUPS = {
   all: ['All', () => true],
   needs: ['Needs you', j => ['NEEDS_ANSWERS', 'AWAITING_APPROVAL', 'KIT_READY', 'NEEDS_HUMAN', 'FAILED'].includes(j.status_code)],
@@ -675,12 +680,16 @@ function outBody(q) {
       <td><button class="btn btn--sm" data-tap="fo:look:${esc(r.code)}" data-say="Reading it in full now">Look at it anyway</button></td></tr>`).join('')}
   </tbody></table></section>`
 }
-let jobsMode = 'list', jobsQuery = ''
+let jobsMode = 'list', jobsQuery = '', jobsSort = { k: '', dir: -1 }
+// Jobs with no match score stay at the bottom in both directions.
+const SORTS = { status: (a, b) => (a.status || '').localeCompare(b.status || ''), score: (a, b) => (a.score ?? -1) - (b.score ?? -1) }
+const sorted = l => !SORTS[jobsSort.k] ? l : l.slice().sort((a, b) => jobsSort.k === 'score' && (a.score == null) !== (b.score == null) ? (a.score == null ? 1 : -1) : jobsSort.dir * SORTS[jobsSort.k](a, b))
+const sortTh = (k, label) => `<th aria-sort="${jobsSort.k === k ? (jobsSort.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button class="th-sort" data-sort="${k}">${label} <span aria-hidden="true">${jobsSort.k === k ? (jobsSort.dir > 0 ? '▲' : '▼') : '↕'}</span></button></th>`
 try { jobsMode = localStorage.getItem('jd-jobs-mode') || 'list' } catch {}
 function jobsBody() {
   const g = GROUPS[param] ? param : 'all', q = jobsQuery.toLowerCase()
   if (g === 'out') return outBody(q)
-  const list = S.jobs.filter(GROUPS[g][1]).filter(j => !q || `${j.company} ${j.role} ${j.location} ${j.status}`.toLowerCase().includes(q))
+  const list = sorted(S.jobs.filter(GROUPS[g][1]).filter(j => !q || `${j.company} ${j.role} ${j.location} ${j.status}`.toLowerCase().includes(q)))
   if (!list.length) return `<section class="panel pad"><div class="empty"><b>No jobs here</b>${S.jobs.length ? 'Try another filter.' : 'Paste a job link above, or turn on Auto-search.'}</div></section>`
   if (jobsMode === 'board') {
     const by = Object.fromEntries(S.columns.map(c => [c, []]))
@@ -688,8 +697,8 @@ function jobsBody() {
     return `<div class="board">${S.columns.map((c, i) => `<section class="col panel rise" style="--i:${i}" aria-label="${esc(c)}"><h2>${esc(c)} <b>${by[c].length}</b></h2>
       ${by[c].length ? by[c].slice(0, 80).map(j => `<button class="job well" data-job="${esc(j.id)}"><div class="co">${esc(j.company || 'Unknown company')}</div><div class="ro">${esc(j.role || j.id)}</div><div class="meta"><span>${esc(j.status)}</span>${scoreTag(j.score)}</div></button>`).join('') : '<div class="faint">Nothing here.</div>'}</section>`).join('')}</div>`
   }
-  return `<section class="panel rise" style="overflow:hidden"><table class="table"><thead><tr><th>Job</th><th>Status</th><th>Match</th><th class="hide-s">Where</th><th class="hide-s">Updated</th></tr></thead><tbody>
-    ${list.slice(0, 400).map(j => `<tr data-job="${esc(j.id)}" tabindex="0"><td><div class="co">${esc(j.company || 'Unknown company')}</div><div class="faint">${esc(j.role || j.id)}</div></td><td>${statusChip(j)}</td><td>${scoreTag(j.score)}</td><td class="small muted hide-s">${esc(j.location || '')}</td><td class="faint hide-s">${esc(ago(j.updated_at))}</td></tr>`).join('')}
+  return `<section class="panel rise" style="overflow:hidden"><table class="table"><thead><tr><th>Job</th>${sortTh('status', 'Status')}${sortTh('score', 'Match')}<th class="hide-s">Where</th><th class="hide-s">Posted</th><th class="hide-s">Updated</th></tr></thead><tbody>
+    ${list.slice(0, 400).map(j => `<tr data-job="${esc(j.id)}" tabindex="0"><td><div class="co">${esc(j.company || 'Unknown company')}</div><div class="faint">${esc(j.role || j.id)}</div></td><td>${statusChip(j)}</td><td>${scoreTag(j.score)}</td><td class="small muted hide-s">${esc(j.location || '')}</td><td class="faint hide-s">${esc(postedAgo(j.posted))}</td><td class="faint hide-s">${esc(ago(j.updated_at))}</td></tr>`).join('')}
   </tbody></table></section>`
 }
 function jobsView() {
@@ -1023,6 +1032,7 @@ document.addEventListener('click', async e => {
   if (t.dataset.copy !== undefined) { const a = $('#drawer').kit?.answers[+t.dataset.copy]; if (a) navigator.clipboard?.writeText(a.answer).then(() => toast('Copied'), () => toast('Copy did not work here: select the text instead.', true)); return }
   if (t.dataset.group) { location.hash = `#/jobs/${t.dataset.group}`; return }
   if (t.dataset.mode) { jobsMode = t.dataset.mode; try { localStorage.setItem('jd-jobs-mode', jobsMode) } catch {}; $$('[data-mode]').forEach(b => b.setAttribute('aria-checked', b === t)); $('#jobsBody').innerHTML = jobsBody(); return }
+  if (t.dataset.sort) { const k = t.dataset.sort; jobsSort = { k, dir: jobsSort.k === k ? -jobsSort.dir : -1 }; $('#jobsBody').innerHTML = jobsBody(); return }
   if ('export' in t.dataset) return openFile('/api/export', 'jobagent-applications.csv')
   if (t.dataset.pick !== undefined) { $$(`[data-pick="${t.dataset.pick}"]`, t.closest('form')).forEach(b => b.setAttribute('aria-checked', b === t)); return }
   if (t.dataset.multiQ !== undefined) { t.setAttribute('aria-pressed', t.getAttribute('aria-pressed') !== 'true'); return }

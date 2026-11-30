@@ -4,7 +4,7 @@ import json
 import pymupdf
 import pytest
 
-from jobagent import cli, resume, review, tailor
+from jobagent import cli, profile, resume, review, tailor
 from jobagent.docs import ats
 from jobagent.docs.plan import DocError
 
@@ -129,6 +129,59 @@ def test_truth_checks_reject_unbacked_plans(tmp_path, change, why):
     assert e.value.code == "bad_plan" and why in str(e.value), str(e.value)
 
 
+def test_headline_and_summary_never_claim_a_level_the_user_never_held():
+    kws = [{"term": "Sr. Staff Cyber Defense Engineer", "aliases": ["Staff Security Engineer"], "kind": "title", "required": True}, *ats.keywords(ANALYSIS)]
+    facts = "\n".join(MAIN + V2 + ["Looker"])  # Looker: a confirmed skill in the profile
+
+    def errs(bank=BANK, **over):
+        try:
+            ats.check_plan({**PLAN, **over}, bank, kws, facts, {"a1": "Reduced churn 12% with a retention model"}, [6])
+        except DocError as e:
+            return str(e)
+        return ""
+
+    assert errs() == ""
+    # a title for the work, chosen per job, is fine; a level the user never held is not
+    assert errs(headline="Analytics Engineer", summary="Analytics Engineer with 6 years in data, working with senior leadership on SQL.") == ""
+    assert "never held (sr, staff)" in errs(summary="Sr. Staff Cyber Defense Engineer with 6 years of SQL work.")
+    assert "never held (staff)" in errs(headline="Staff Security Engineer")
+    assert "never held (senior)" in errs(summary="Senior Data Analyst with 6 years of SQL work.")
+    assert "never held (lead)" in errs(headline="Data Analyst | Analytics Lead")
+    held = json.loads(json.dumps(BANK))
+    held["roles"][0]["title"] = "Senior Data Analyst"
+    assert errs(held, headline="Senior Data Analyst", summary="Senior Data Analyst with 6 years of SQL work.") == ""  # they held it
+
+
+def test_a_pinned_fact_is_always_its_employers_first_bullet_and_facts_are_reworded(tmp_path):
+    pin = "I was tasked with building the team's data quality program from the ground up in Python."
+    worded = "Built the team's data quality program from the ground up in Python."
+    pins = profile.pinned({"Pinned bullets": f"- p1: Acme Corp - {pin}\n- p2: no employer separator\n"})
+    assert pins == {"p1": ("Acme Corp", pin)}
+    ach = {"a1": "Reduced churn 12% with a retention model", "p1": pin}
+    facts = "\n".join(MAIN + V2 + ["Looker", pin])
+
+    def errs(bullets):
+        plan = {**PLAN, "roles": [{"id": "r1", "bullets": bullets}]}
+        try:
+            ats.check_plan(plan, BANK, ats.keywords(ANALYSIS), facts, ach, [6], pins)
+        except DocError as e:
+            return str(e)
+        return ""
+
+    rest = PLAN["roles"][0]["bullets"]
+    assert errs([{"src": "p1", "text": worded}, *rest]) == ""
+    assert "pinned fact" in errs([*rest, {"src": "p1", "text": worded}])  # not first
+    assert "pinned fact" in errs(rest)  # left out
+    assert "word for word" in errs([{"src": "p1", "text": pin}, *rest])  # a pinned fact is reworded too
+    assert "word for word" in errs([{"src": "p1", "text": worded}, *rest[:2], {"src": "a1", "text": ach["a1"]}])  # and a fact-bank one
+    # end to end: the rebuilt resume puts it first under Acme Corp
+    setup(tmp_path, plan={**PLAN, "roles": [{"id": "r1", "bullets": [{"src": "p1", "text": worded}, *rest]}]})
+    (tmp_path / "profile.md").write_text(PROFILE + f"## Pinned bullets\n- p1: Acme Corp - {pin}\n", encoding="utf-8")
+    assert tailor.tailor(tmp_path, "j-1")["ok"]
+    t = " ".join(text_of(tmp_path / "jobs" / "j-1" / "resume.pdf").split())
+    assert t.index("Built the team") < t.index("Cut cloud costs")
+
+
 def test_too_long_shrinks_then_refuses(tmp_path):
     bank = {"roles": [{"id": "r1", "title": "Analyst", "bullets": [{"id": f"b{i}", "text": f"Bullet {i} " + "word " * 40} for i in range(60)]}],
             "certifications": [{"id": "c1", "text": "Certified Snowflake Professional, office workflow"}]}  # left out of the plan: kept
@@ -140,6 +193,25 @@ def test_too_long_shrinks_then_refuses(tmp_path):
     r = ats.compose(plan, bank, {"full_name": "A"}, {}, tmp_path / "r.pdf", pymupdf.paper_rect("letter"))
     assert r["pages"] == 1 and r["verify"]["ok"], r["verify"]  # includes the no-ligature check
     assert "Certifications" in r["text"] and "office workflow" in r["text"]
+
+
+def test_layout_never_splits_items_and_breaks_pages_cleanly(tmp_path):
+    contact = {"full_name": "A", "location": "San Diego, CA", "phone": "(858) 555-0100", "email": "someone.long@example.com",
+               "linkedin": "https://www.linkedin.com/in/someone-with-a-long-handle/", "portfolio": "https://someone-portfolio.example.online"}
+    roles = [{"id": f"r{i}", "title": f"Cyber Intelligence and Incident Response Analyst {i}", "org": "Cubic Corporation (Defense)",
+              "location": "Remote — San Diego, CA", "dates": "Aug 2018 – Sept 2019",
+              "bullets": [{"id": f"b{i}{k}", "text": f"Bullet {i}{k} " + "word " * 28} for k in range(4)]} for i in range(6)]
+    plan = {"pages": 2, "skills": [{"label": "Detection", "items": ["Detection-as-code"] * 1 + [f"Skill number {k}" for k in range(14)]}],
+            "roles": [{"id": r["id"], "bullets": [{"src": b["id"], "text": b["text"]} for b in r["bullets"]]} for r in roles]}
+    r = ats.compose(plan, {"roles": roles}, contact, {}, tmp_path / "r.pdf", pymupdf.paper_rect("letter"))
+    assert r["pages"] == 2 and r["verify"]["ok"], r["verify"]
+    assert "https://" not in r["text"] and "linkedin.com/in/someone-with-a-long-handle" in r["text"]
+    with pymupdf.open(tmp_path / "r.pdf") as d:
+        rows = [ats._rows(p) for p in d]
+    flat = [x for p in rows for x in p]
+    assert flat.count(ats._sq("Remote — San Diego, CA | Aug 2018 – Sept 2019")) == 6  # dates on their own line under every title
+    assert not rows[0][-1].startswith(ats._sq("Cyber"))  # page 1 does not end on a job header
+    assert all(any(ats._sq(b["text"]) in "".join(p) for p in rows) for x in roles for b in x["bullets"])  # no bullet cut by the page break
 
 
 def test_score_weights_aliases_and_whole_words():

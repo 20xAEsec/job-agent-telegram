@@ -96,7 +96,7 @@ export function reviewPage(rv: Review, practice: boolean, extra?: string): Page 
       [{ text: practice ? '✅ Approve (practice)' : '✅ Approve & send', data: `r:ok:${c}`, style: 'success' }],
       [...(editable(rv).length ? [{ text: '✏️ Edit an answer', data: `r:ea:${c}` }] : []), { text: '💬 Ask for a change', data: `r:ch:${c}` }],
       [...(rv.resume.fallback ? [] : [{ text: '📄 Use my original', data: `r:or:${c}` }]), { text: '📎 Files', data: `r:fl:${c}` }, ...(more ? [{ text: '📝 All changes', data: `r:df:${c}` }] : [])],
-      ...(rv.coverage?.missing?.length ? [[{ text: '✋ I have a missing skill', data: `r:hv:${c}` }]] : []),
+      [{ text: '🔄 Redo my resume', data: `j:rr:${c}` }, ...(rv.coverage?.missing?.length ? [{ text: '✋ I have a missing skill', data: `r:hv:${c}` }] : [])],
       ...(rv.screenshots?.length ? [[{ text: '🖼 Show the form', data: `r:ss:${c}` }]] : []),
       [{ text: '⏭ Skip', data: `r:sk:${c}` }, { text: '🚫 Never this company', data: `r:nv:${c}`, style: 'danger' }],
       ...(rv.url ? [[{ text: '🔗 Open posting', url: rv.url }]] : []),

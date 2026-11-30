@@ -92,14 +92,19 @@ def job_id_for(canonical: str) -> str:
     return "web-" + hashlib.sha1(canonical.encode()).hexdigest()[:10]
 
 
-def new_job(d: Path, url: str, source: str = "manual") -> dict:
+def new_job(d: Path, url: str, source: str = "manual", posted: str = "") -> dict:
     if not re.match(r"^https?://[^\s]+$", url or ""):
         raise JobError("bad_url", "expected an http(s) URL")
     cu = canonical_url(url)
     jid = job_id_for(cu)
     if (jdir(d, jid) / "status.json").exists():
         return {"ok": True, "job_id": jid, "duplicate": True, "status": status(d, jid)["status"]}
-    atomic_write_json(jdir(d, jid) / "meta.json", {"job_id": jid, "url": url, "canonical_url": cu, "source": source, "created_at": now(), **detect.from_url(cu)})
+    try:  # third-party text: kept only if it is a date
+        datetime.fromisoformat(posted.replace("Z", "+00:00"))
+    except ValueError:
+        posted = ""
+    atomic_write_json(jdir(d, jid) / "meta.json", {"job_id": jid, "url": url, "canonical_url": cu, "source": source, "created_at": now(),
+                                                   **({"posted": posted} if posted else {}), **detect.from_url(cu)})
     atomic_write_json(jdir(d, jid) / "status.json", {"status": "NEW", "updated_at": now(), "history": [{"status": "NEW", "at": now(), "detail": ""}]})
     return {"ok": True, "job_id": jid, "duplicate": False, "status": "NEW"}
 

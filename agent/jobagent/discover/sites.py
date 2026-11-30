@@ -85,6 +85,7 @@ def _cand(r: dict, currency: str) -> dict:
     per = {"hourly": 2080, "daily": 260, "weekly": 52, "monthly": 12}.get(str(val("interval") or "").lower(), 1)  # a year's pay
     return {"title": str(val("title") or ""), "company": str(val("company") or ""), "location": loc, "url": url,
             "site": SITES.get(str(val("site")), str(val("site"))), "posted": "",  # the site already applied the hours window; its dates are day-only
+            "posted_day": str(val("date_posted") or ""),  # shown on the dashboard only: never filtered on
             "salary_max": int(top * per) if top and val("currency") == currency else None, "description": str(val("description") or ""),
             "kind": str(val("job_type") or "") or None}
 

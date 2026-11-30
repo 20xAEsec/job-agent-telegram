@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test'
 import { describe as act } from '../src/activity'
 import { finalFor, renderCard, type Card } from '../src/cards'
+import { TAPS } from '../src/dashboard'
 import { code, parseCsv } from '../src/jobs'
 import { ago, parseList, parseNumber, splitMsg, until, type Page } from '../src/kit'
 import * as OB from '../src/onboarding'
@@ -391,6 +392,12 @@ describe('upgrade: digest, receipts and health', () => {
     expect(datas(p).map(d => d.slice(0, 4))).toEqual(expect.arrayContaining(['r:an', 'r:ss', 'r:fl'])) // the saved application
     fits(p)
   })
+  test('a job with a tailored resume offers it', () => {
+    const has = (resume: boolean) => datas(P.jobPage(JOBS[0], { running: false, hasForm: false, resume })).some(d => d.startsWith('j:cv:'))
+    expect(has(true)).toBe(true)
+    expect(has(false)).toBe(false)
+  })
+
   test('a sent application keeps a saved copy on its job page', () => {
     const sent = (status: string, saved?: 'review' | 'kit') => datas(P.jobPage({ ...JOBS[0], status }, { running: false, hasForm: false, saved })).map(d => d.slice(0, 5))
     for (const s of ['SUBMITTED', 'APPLIED_SELF', 'DRY_RUN_DONE']) expect(sent(s, 'review')).toEqual(expect.arrayContaining(['r:an:', 'r:ss:', 'r:fl:']))
@@ -402,6 +409,12 @@ describe('upgrade: digest, receipts and health', () => {
     const rt = (status: string, running = false) => datas(P.jobPage({ ...JOBS[0], status }, { running, hasForm: false })).some(d => d.startsWith('j:rt:'))
     for (const s of ['NEW', 'FETCHED', 'SCORED', 'READY', 'FILLED_DRY']) { expect(rt(s)).toBe(true); expect(rt(s, true)).toBe(false) }
     for (const s of ['AWAITING_APPROVAL', 'APPROVED', 'SUBMITTING', 'SUBMITTED', 'CLOSED']) expect(rt(s)).toBe(false)
+  })
+  test('Redo my resume: on a kit or a waiting review, not while running, and the dashboard may press it', () => {
+    const rr = (status: string, running = false) => datas(P.jobPage({ ...JOBS[0], status }, { running, hasForm: false })).some(d => d.startsWith('j:rr:'))
+    for (const s of ['KIT_READY', 'AWAITING_APPROVAL']) { expect(rr(s)).toBe(true); expect(rr(s, true)).toBe(false) }
+    for (const s of ['NEW', 'READY', 'NEEDS_HUMAN', 'APPROVED', 'SUBMITTED', 'APPLIED_SELF', 'SKIPPED']) expect(rr(s)).toBe(false)
+    expect(TAPS.test('j:rr:0123abcd')).toBe(true)
   })
   test('health problems in plain words; the Word converter matters only for a .docx resume', () => {
     const checks = [{ name: 'claude login', ok: false, detail: 'x', required: true }, { name: 'docx->pdf converter', ok: false, detail: 'x', required: false }, { name: 'bun', ok: true, detail: '1', required: true }]

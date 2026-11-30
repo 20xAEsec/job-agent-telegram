@@ -69,6 +69,7 @@ def _parser() -> argparse.ArgumentParser:
     jn = jb.add_parser("new")
     jn.add_argument("url")
     jn.add_argument("--source", default="manual")
+    jn.add_argument("--posted", default="")
     jb.add_parser("get").add_argument("job_id")
     js = jb.add_parser("set-status")
     js.add_argument("job_id")
@@ -178,7 +179,7 @@ def _dispatch(a) -> dict:
         return r
     if a.cmd == "job":
         if a.sub == "new":
-            return store.new_job(d, a.url, a.source)
+            return store.new_job(d, a.url, a.source, a.posted)
         if a.sub == "get":
             return store.get_job(d, a.job_id)
         if a.sub == "delete":

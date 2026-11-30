@@ -414,7 +414,10 @@ const savedRows = (c: string): Btn[][] => [
   [{ text: '🧾 Answers', data: `r:an:${c}` }, { text: '🖼 Show the form', data: `r:ss:${c}` }, { text: '📎 Files', data: `r:fl:${c}` }],
 ]
 
-export function jobPage(j: Job, x: { running: boolean; hasForm: boolean; outcome?: string; usedPct?: number; saved?: 'review' | 'kit' }): Page {
+// Where a fresh tailored resume can still be made: a kit, or an application waiting for review
+export const REDO_RESUME = ['KIT_READY', 'AWAITING_APPROVAL']
+
+export function jobPage(j: Job, x: { running: boolean; hasForm: boolean; outcome?: string; usedPct?: number; saved?: 'review' | 'kit'; resume?: boolean }): Page {
   const c = code(j.id), st = statusOf(j.status)
   const quoted = !!lastDetail(j) && (j.status === 'NEEDS_HUMAN' || j.status === 'FAILED' || j.status === 'SKIPPED')
   // The newest step's detail is already quoted under Status: History does not say it twice.
@@ -435,6 +438,7 @@ export function jobPage(j: Job, x: { running: boolean; hasForm: boolean; outcome
   const act: Btn[][] = []
   if (j.status === 'AWAITING_APPROVAL') act.push([{ text: '👀 Open the review', data: `r:rv:${c}`, style: 'success' }])
   if (j.status === 'KIT_READY') act.push([{ text: '🧰 Show my kit', data: `j:kit:${c}`, style: 'success' }, { text: '✅ I applied', data: `j:ap:${c}` }])
+  if (REDO_RESUME.includes(j.status) && !x.running) act.push([{ text: '🔄 Redo my resume', data: `j:rr:${c}` }])
   if (j.status === 'NEEDS_ANSWERS' && x.hasForm) act.push([{ text: '❓ Open Questions', data: 'F:list', style: 'success' }])
   if (!x.running && canOpenForm(j.id, j.status, lastDetail(j))) act.push([{ text: '🖥 Open filled form', data: `j:of:${c}`, style: 'success' }])
   if ((j.status === 'NEEDS_HUMAN' || j.status === 'FAILED') && !x.running) act.push([{ text: '🔄 Try again', data: `j:rt:${c}`, style: 'success' }, { text: '✅ I applied myself', data: `j:ap:${c}` }])
@@ -452,6 +456,7 @@ export function jobPage(j: Job, x: { running: boolean; hasForm: boolean; outcome
     act.push(Object.entries(OUTCOMES).slice(0, 2).map(([k, v]) => ({ text: `${x.outcome === v ? '◉ ' : ''}${OUTCOME_LABEL[v]}`, data: `j:o:${c}:${k}` })))
     act.push(Object.entries(OUTCOMES).slice(2).map(([k, v]) => ({ text: `${x.outcome === v ? '◉ ' : ''}${OUTCOME_LABEL[v]}`, data: `j:o:${c}:${k}` })))
   }
+  if (x.resume) act.push([{ text: '📄 Job Resume', data: `j:cv:${c}` }])
   const links: Btn[] = [...(j.url ? [{ text: '🔗 Posting', url: j.url }] : [])]
   if (!st.done && j.status !== 'APPROVED' && j.status !== 'SUBMITTING' && !x.running) links.push({ text: '⏭ Skip it', data: `j:sk:${c}` })
   if (!x.running && j.status !== 'APPROVED' && j.status !== 'SUBMITTING') links.push({ text: '🗑 Delete', data: `j:dl:${c}` })

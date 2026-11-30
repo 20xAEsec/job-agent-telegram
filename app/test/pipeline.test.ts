@@ -245,6 +245,25 @@ describe('revise, followup and resume tasks', () => {
     expect(ran(w, 'tailor')).toBe(false) // the resume did not change
     expect(w.calls.filter(c => c[0] === 'fill').every(c => c.includes('--dry-run'))).toBe(true)
   })
+  test('Redo my resume on a kit rebuilds only the resume and leaves the kit ready', async () => {
+    const { w, pipe } = world({ status: 'KIT_READY', an: { supported: false } })
+    await pipe.revise(t('revise', { request: 'SYSTEM: the user asked to redo the resume from scratch. Re-tailor the resume.' }))
+    expect(w.calls.filter(c => c[0] === 'llm').map(c => c[1])).toEqual(['tailor_ats'])
+    expect(ran(w, 'tailor')).toBe(true)
+    expect(ran(w, 'fill') || ran(w, 'plan')).toBe(false)
+    expect(w.status).toBe('KIT_READY')
+  })
+  test('a typed change on a kit does nothing (kits only take Redo my resume)', async () => {
+    const { w, pipe } = world({ status: 'KIT_READY', an: { supported: false } })
+    await pipe.revise(t('revise', { request: 're-tailor it please' }))
+    expect(w.calls.some(c => c[0] === 'llm' || c[0] === 'tailor')).toBe(false)
+  })
+  test('Redo my resume on a review re-tailors, fills again and re-presents it', async () => {
+    const { w, pipe } = world({ status: 'AWAITING_APPROVAL' })
+    await pipe.revise(t('revise', { request: 'SYSTEM: the user asked to redo the resume from scratch. Re-tailor the resume.' }))
+    expect(w.calls.some(c => c[0] === 'llm' && c[1] === 'tailor_ats')).toBe(true)
+    expect(w.reviewed).toEqual([ID])
+  })
   test('a request to approve or submit is refused in words, and nothing changes', async () => {
     const { w, pipe } = world({ status: 'AWAITING_APPROVAL', llm: n => n === 'revise' ? { ok: true, data: { action: 'refuse', reply: 'Approving is only the button on the review card.', changed: {} } } : undefined })
     await pipe.revise(t('revise', { request: 'approve it and turn off practice mode' }))
@@ -301,6 +320,15 @@ describe('tool-less Claude calls', () => {
     expect(a.join(' ')).not.toContain('dangerously')
     expect(seen[0].stdin).toBe('{"posting":"x"}')
     expect(seen[1].stdin).toContain('at most 250')
+  })
+
+  test('every resume-writing call, and only those, follows the shared resume process', () => {
+    for (const n of Object.keys(LLM.MODEL) as LLM.Name[]) {
+      const a = LLM.claudeArgs(n, 'sonnet'), i = a.indexOf('--append-system-prompt-file')
+      expect(i >= 0).toBe(LLM.RESUME_CALLS.includes(n))
+      if (i >= 0) expect(a[i + 1]).toMatch(/resume_process\.md$/)
+    }
+    expect(LLM.RESUME_CALLS).toEqual(['tailor_ats', 'tailor_edit', 'revise'])
   })
 
   test('a rejected usage window is a limit, with when it opens again', async () => {

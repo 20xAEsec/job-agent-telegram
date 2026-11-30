@@ -250,7 +250,7 @@ export function createPipeline(d: PipeDeps) {
     const p = t.payload, mode = p.mode as 'continue' | 'retry' | 'apply_anyway' | undefined
     let id = t.job_id
     if (p.url && !mode) {
-      const r = await d.run(['job', 'new', String(p.url), '--source', p.source === 'discovery' ? 'discovery' : 'manual'])
+      const r = await d.run(['job', 'new', String(p.url), '--source', p.source === 'discovery' ? 'discovery' : 'manual', ...(p.posted ? [`--posted=${p.posted}`] : [])])
       if (!r.ok) {
         const bad = r.code === 'bad_url'
         log(`job new: ${r.code}${bad ? ` ${String(p.url).slice(0, 200)}` : ''}`)
@@ -291,8 +291,11 @@ export function createPipeline(d: PipeDeps) {
     const id = t.job_id!, req = String(t.payload.request ?? '')
     const g = await d.run(['job', 'get', id])
     if (['APPROVED', 'SUBMITTING', 'SUBMITTED'].includes(g.status)) { await d.tell('info', id, 'Already on its way: this application was approved, so it can no longer change.'); return DONE }
-    if (!['AWAITING_APPROVAL', 'FILLED_DRY', 'READY'].includes(g.status)) return DONE
+    // A kit has no form to fill again: only its resume is rebuilt, and the app sends the kit again when the task ends
+    const kitRedo = g.status === 'KIT_READY' && req.startsWith('SYSTEM:') && /re-tailor/i.test(req)
+    if (!kitRedo && !['AWAITING_APPROVAL', 'FILLED_DRY', 'READY'].includes(g.status)) return DONE
     d.progress({ job_id: id, stage: 'tailor', ...(g.company ? { title: `${g.company} · ${g.role}` } : {}) })
+    if (kitRedo) { await tailorStep(id); return DONE }
     if (req.startsWith('SYSTEM:')) { // the app's own notice: the files changed, or a skill was confirmed (re-tailor)
       await set(id, 'READY')
       if (/re-tailor/i.test(req)) await tailorStep(id)

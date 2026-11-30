@@ -18,6 +18,8 @@ export const MODEL: Record<Name, 'haiku' | 'sonnet' | 'write'> = {
   tailor_ats: 'write', tailor_edit: 'write', cover_letter: 'write', revise: 'write',
 }
 export const PROMPTS = join(import.meta.dir, '..', '..', 'prompts') // part of the code, not of data: never JOBAGENT_ROOT
+// The calls that write a resume all follow one process (prompts/resume_process.md), added after their own prompt
+export const RESUME_CALLS: readonly Name[] = ['tailor_ats', 'tailor_edit', 'revise']
 const RUN_DIR = join(DATA, 'run', 'llm')
 const TIMEOUT_MS = 10 * 60_000
 const IDLE_MS = 4 * 60_000
@@ -66,7 +68,8 @@ const defaultExec: LlmExec = (args, stdin, onLine) => {
 
 export function claudeArgs(name: Name, model: string): string[] {
   return ['-p', '--output-format', 'stream-json', '--verbose', '--model', model, '--tools', '', '--strict-mcp-config', '--safe-mode',
-    '--system-prompt-file', join(PROMPTS, `${name}.md`), '--json-schema', readFileSync(join(PROMPTS, `${name}.schema.json`), 'utf8').replace(/\s+/g, ' '),
+    '--system-prompt-file', join(PROMPTS, `${name}.md`),
+    ...(RESUME_CALLS.includes(name) ? ['--append-system-prompt-file', join(PROMPTS, 'resume_process.md')] : []), '--json-schema', readFileSync(join(PROMPTS, `${name}.schema.json`), 'utf8').replace(/\s+/g, ' '),
     '--no-session-persistence']
 }
 
