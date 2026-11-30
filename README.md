@@ -7,6 +7,7 @@
 - 🔒 **It runs on your computer**, using your own Claude subscription. There is no JobAgent website or account, and your files are kept in the `data` folder.
 - ✋ **You stay in control.** It starts in practice mode, where nothing is sent. After that, each application waits for your approval, unless you turn on [Autopilot](#autopilot).
 - 👀 **You can see what it's doing.** Each job gets a card in the chat that shows the current step in plain words.
+- 🖥 **Prefer a big screen? Use it in your browser too.** The [Dashboard](#dashboard) opens JobAgent in your web browser on the same computer. You can review and approve applications, manage jobs, answer questions and change settings there, alongside Telegram.
 
 **Contents:** [What you need](#what-you-need) · [Set it up](#set-it-up) · [Start and stop](#start-and-stop) · [Your first application](#your-first-application) · [Everyday use](#everyday-use) · [Finding jobs automatically](#finding-jobs-automatically) · [Autopilot](#autopilot) · [Applying and resumes](#applying-and-resumes) · [Dashboard](#dashboard) · [Updating](#updating) · [Privacy and safety](#privacy-and-safety) · [Troubleshooting](#troubleshooting)
 
@@ -205,7 +206,7 @@ It's designed not to invent experience: new wording is checked against your own 
 
 ## Dashboard
 
-The dashboard is a bigger view of JobAgent for when you're at your desk: review applications, manage jobs, answer questions, edit your profile and settings, and see insights. Approving there works the same as in Telegram, and practice mode still applies.
+**You don't have to use JobAgent only from your phone.** The dashboard lets you use it in the web browser on your computer, with nothing extra to install. It's a bigger view for when you're at your desk: review applications, manage jobs, answer questions, edit your profile and settings, and see insights. Approving there works the same as in Telegram, and practice mode still applies.
 
 ### On your computer
 
