@@ -14,12 +14,14 @@ export const kv = (label: string, value: string) => `<b>${label}:</b> ${value}`
 export const note = (t: string) => `<i>${t}</i>`
 export const quote = (t: string, expandable = false) => `<blockquote${expandable ? ' expandable' : ''}>${t}</blockquote>`
 // ▰▰▰▱▱ progress bar
-// Score parts and must-haves on one or two short lines each: "Title ▰▰▰▰▱ · Skills ▰▰▰▱▱ …", "✅ SQL · 🟡 dbt · ❌ Tableau".
+// Score parts and must-haves: "Title ▰▰▰▰▱ · Skills ▰▰▰▱▱", two a line (three wrap mid-bar on a phone), "✅ SQL · 🟡 dbt · ❌ Tableau".
 const PART_LABEL: Record<string, string> = { title: 'Title', seniority: 'Level', skills: 'Skills', location: 'Place', pay: 'Pay' }
-export const breakdownLines = (b: Record<string, number | undefined>) => {
-  const parts = Object.entries(PART_LABEL).filter(([k]) => typeof b[k] === 'number').map(([k, l]) => `${l} ${bar(b[k]!, 100, 5)}`)
-  return parts.length ? [parts.slice(0, 3).join('  '), ...(parts.length > 3 ? [parts.slice(3).join('  ')] : [])] : []
-}
+export const breakdownLines = (b: Record<string, number | undefined>) =>
+  pairs(Object.entries(PART_LABEL).filter(([k]) => typeof b[k] === 'number').map(([k, l]) => `${l} ${bar(b[k]!, 100, 5)}`)).map(p => p.join(' · '))
+// The one look for a match score, and the one facts line under every job heading (review, kit, job page, countdown).
+export const scoreDot = (n: number) => `${n >= 80 ? '🟢' : n >= 60 ? '🟡' : '🟠'} ${n}/100`
+export const jobMeta = (j: { score?: number | null; location?: string; salary?: string }) =>
+  [j.score != null && scoreDot(j.score), j.location && `📍 ${esc(short(j.location, 40))}`, j.salary && `💵 ${esc(short(j.salary, 30))}`].filter(Boolean).join(' · ')
 const MUST_ICON = { met: '✅', partial: '🟡', missing: '❌' } as const
 export const mustHaveLine = (m: { text: string; status: keyof typeof MUST_ICON }[]) => m.map(x => `${MUST_ICON[x.status]} ${esc(x.text)}`).join(' · ')
 
@@ -33,7 +35,7 @@ export const stepLine = (i: number, n: number, name: string) => `${bar(i, n, n)}
 // The same bottom row everywhere: Back (unless that is Home) + Home.
 export const nav = (back = 'm:home'): Btn[] =>
   back === 'm:home' ? [{ text: '🏠 Home', data: 'm:home' }] : [{ text: '← Back', data: back }, { text: '🏠 Home', data: 'm:home' }]
-export const pairs = (b: Btn[], n = 2): Btn[][] => Array.from({ length: Math.ceil(b.length / n) }, (_, i) => b.slice(i * n, i * n + n))
+export const pairs = <T = Btn>(b: T[], n = 2): T[][] => Array.from({ length: Math.ceil(b.length / n) }, (_, i) => b.slice(i * n, i * n + n))
 
 export function kb(p: Page | Btn[][]): InlineKeyboard {
   const rows = Array.isArray(p) ? p : p.rows

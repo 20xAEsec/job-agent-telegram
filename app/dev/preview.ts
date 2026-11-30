@@ -61,11 +61,18 @@ export const SCREENS: [string, Page][] = [
   ['Auto-search card', renderCard(card, now)],
   ['Jobs', P.jobsPage(JOBS, 'a', 0)],
   ['Job: skipped', P.jobPage(JOBS[2], { running: false, hasForm: false })],
+  ['Job card: running', renderCard({ key: 't1', mode: 'job', icon: '🏢', title: 'Acme · Data Analyst', state: 'running', started: now - 140_000, typical_ms: 300_000, doing: 'Rewording resume lines to match the job',
+    jobs: [{ job_id: 'greenhouse-acme-1', title: 'Acme · Data Analyst', url: JOBS[0].url, stage: 'tailor', details: { score: '86/100' } }] }, now)],
   ['Settings', ST.settingsRoot(s, 12)],
+  ['Settings: titles set', ST.settingsRoot({ ...s, filters: { ...s.filters, titles: ['Data Analyst', 'BI Analyst'], min_salary: 95000 } }, 12)],
+  ['Profile', P.profilePage(s, { full_name: 'Jane Doe', email: 'jane@example.com', phone: '555 0100', location: 'Austin, TX' }, [], 'resume.pdf')],
+  ['Filtered out', P.filteredPage([{ at: iso(40), job_id: 'greenhouse-hooli-9', title: 'Data Analyst', company: 'Hooli', url: '', stage: 'rules', code: 'pay', reason: 'Pays up to $70k, below your $95k minimum' }], 'United States', now)],
+  ['Help', P.helpPage()],
 ]
 
-// Telegram HTML -> browser HTML: the same tags, plus spoilers and line breaks.
-const html = (t: string) => t.replace(/<tg-spoiler>/g, '<span class="spoiler">').replace(/<\/tg-spoiler>/g, '</span>').replace(/<blockquote expandable>/g, '<blockquote class="x">')
+// Telegram HTML -> browser HTML: the same tags, plus spoilers and line breaks. Telegram draws a quote as its own block,
+// so the line break right before or after one adds no empty line there; drop it here too, or the preview shows gaps the phone does not.
+const html = (t: string) => t.replace(/\n(<blockquote)/g, '$1').replace(/(<\/blockquote>)\n/g, '$1').replace(/<tg-spoiler>/g, '<span class="spoiler">').replace(/<\/tg-spoiler>/g, '</span>').replace(/<blockquote expandable>/g, '<blockquote class="x">')
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 const bubble = ([name, p]: [string, Page]) => `<section><h2>${esc(name)}</h2><div class="msg">${html(p.text)}</div>${p.rows.filter(r => r.length).map(r => `<div class="row">${r.map(b => `<span class="btn ${b.style ?? ''}">${esc(b.text)}${b.url ? ' ↗' : ''}</span>`).join('')}</div>`).join('')}</section>`
 

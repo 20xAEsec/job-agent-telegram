@@ -124,6 +124,15 @@ def test_poll_keeps_new_matches_and_never_repeats(data):
     assert (r2["new"], r2["kept"], r2["candidates"]) == (0, 0, [])
 
 
+def test_poll_out_of_time_leaves_one_by_one_reads_for_the_next_poll(data, monkeypatch):
+    monkeypatch.setattr(ats_api, "READ_BUDGET", -1)  # already late: a slow site used the poll's time
+    r = ats_api.poll(data)
+    assert (ats_api._get.details, r["candidates"]) == ([], [])
+    assert sorted(k for k in boards.seen(data) if not k.startswith("dup-")) == ["greenhouse-acme-3"]  # not marked: offered next time
+    monkeypatch.setattr(ats_api, "READ_BUDGET", 300)
+    assert [c["job_id"] for c in ats_api.poll(data)["candidates"]] == ["greenhouse-acme-1", "greenhouse-beta-7"]
+
+
 def test_title_sig_reset(data):
     assert "greenhouse-acme-2" not in [c["job_id"] for c in ats_api.poll(data)["candidates"]]
     assert ats_api.poll(data)["dropped"] == {}  # the Chef stays dropped while the titles stay the same

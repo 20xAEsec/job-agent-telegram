@@ -173,6 +173,14 @@ def test_cli_outline_reports_json(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)["code"] == "no_resume"
 
 
+def test_word_child_failure_falls_through_without_killing_the_caller(tmp_path, monkeypatch):
+    monkeypatch.setattr(render, "_WORD", "import sys; open(sys.argv[2], 'w').close(); sys.exit(1)")  # writes a file, then fails
+    monkeypatch.setattr(render.shutil, "which", lambda _: None)
+    with pytest.raises(DocError) as e:
+        render.docx_to_pdf(tmp_path / "a.docx", tmp_path / "a.pdf")
+    assert e.value.code == "no_converter"  # a failed child is not a success even if it left a file
+
+
 def test_job_id_is_validated(tmp_path):
     make_docx(tmp_path / "base_resume.docx")
     with pytest.raises(DocError) as e:

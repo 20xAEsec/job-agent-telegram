@@ -190,6 +190,18 @@ def test_revise_never_changes_a_private_answer(d):
     assert json.loads((j / "answers.json").read_text()) == {"question_102": "No", "question_103": "New text."}
 
 
+def test_tailor_ats_input_says_which_posting_keywords_the_user_has(d):
+    jid = scored(d)
+    kws = [{"term": "SQL", "aliases": [], "kind": "hard", "required": True}, {"term": "Snowflake", "aliases": ["SNOW"], "kind": "hard", "required": True},
+           {"term": "Looker", "aliases": [], "kind": "hard", "required": False}]
+    assert accept(d, "analyze", jid, answer(ats_keywords=kws))["ok"]
+    (d / "resume_text.txt").write_text("Jane Doe\nData Analyst, Acme Corp\nBuilt dashboards in Tableau with SQL", "utf-8")
+    (d / "resume_bank.json").write_text(json.dumps({"roles": [{"id": "r1", "title": "Data Analyst", "bullets": [{"id": "r1b1", "text": "Built dashboards in Tableau with SQL"}]}]}))
+    profile.set_field(d, "Confirmed skills", "looker", "Looker")  # a confirmed skill counts, as it does in the accept check
+    inp = json.loads(open(llm.build_input(d, "tailor_ats", jid)["file"], encoding="utf-8").read())
+    assert {k["term"]: k["on_resume"] for k in inp["ats_keywords"]} == {"SQL": True, "Snowflake": False, "Looker": True}
+
+
 def test_unknown_job_and_name_are_refused(d):
     with pytest.raises(store.JobError):
         llm.build_input(d, "analyze", "greenhouse-nope-1")

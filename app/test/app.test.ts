@@ -1,7 +1,7 @@
 // The wired app with Telegram intercepted (no network) and a fake `claude` / `jobagent`.
 import { describe, expect, test } from 'bun:test'
 import { createHash } from 'crypto'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { claims, createApp, discoverTitles, extractUrls, isAllowed, tryPair } from '../src/app'
 import * as F from '../src/forms'
@@ -172,6 +172,27 @@ describe('v3 P5: cost per job', () => {
     expect((await tap('I:0')).text).toContain('A prepared application used about 4%')
     await app.stop()
   }, 10_000)
+})
+
+describe('Skip it asks why', () => {
+  test('j:sk offers the reasons, a second tap logs nothing, and a reason tap is stored', async () => {
+    const id = 'greenhouse-acme-skip', dir = join(DATA, 'jobs', id)
+    mkdirSync(dir, { recursive: true })
+    const set = (status: string) => writeJson(join(dir, 'status.json'), { status, updated_at: '', history: [] })
+    set('KIT_READY') // no review.json, like every kit job
+    rmSync(join(DATA, 'feedback.jsonl'), { force: true })
+    const { app, pyCalls } = makeApp(a => { if (a[1] === 'set-status') { set(a[3]); return { ok: true } } return undefined })
+    const tap = async (d: string) => (await app.route({ chat: { id: 42 }, callbackQuery: { message: { message_id: 9 } } } as any, d, {})) as any
+    for (const p of [await tap(`j:sk:${code(id)}`), await tap(`j:sk:${code(id)}`)]) {
+      expect(p.text).toContain('What was off?')
+      expect(p.rows.slice(0, 2).map((r: any) => r.map((b: any) => b.data))).toEqual([[0, 1, 2], [3, 4, 5]].map(r => r.map(i => `j:sk:${code(id)}:${i}`)))
+    }
+    expect((await tap(`j:sk:${code(id)}:1`)).text).toContain('Noted: location')
+    const rows = readFileSync(join(DATA, 'feedback.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l))
+    expect(rows.map(r => [r.decision, r.reason])).toEqual([['skip', undefined], ['skip_reason', 'location']])
+    expect(pyCalls.filter(a => a[1] === 'set-status').length).toBe(1)
+    await app.stop()
+  })
 })
 
 describe('v4 daily upkeep', () => {
@@ -410,7 +431,7 @@ describe('auto-search', () => {
       { job_id: 'greenhouse-acme-1', title: 'Detection Engineer', company: 'Acme', url: url(1), tier: 'exact' },
       { job_id: 'greenhouse-acme-2', title: 'SOC Analyst', company: 'Acme', url: url(2), tier: 'maybe', hits: 4 },
     ] }
-    const { app, calls, release } = makeApp(a => (a[0] === 'discover' ? poll : undefined))
+    const { app, calls, release } = makeApp(a => (a[0] === 'discover' ? { ...poll, candidates: poll.candidates.map(c => ({ ...c, screen: { score: 80, reason: 'x' } })) } : undefined))
     writeJson(join(DATA, 'settings.json'), { ...DEFAULT_SETTINGS, paired_user_id: 42, onboarded: true, filters: { ...DEFAULT_SETTINGS.filters, titles: ['A', 'B', 'C', 'D'], related_titles: ['E'] } })
     writeJson(join(DATA, 'discovery.json'), {})
     await app.route({ chat: { id: 42 }, callbackQuery: { message: { message_id: 9 } } } as any, 'd:run', {})
@@ -421,7 +442,7 @@ describe('auto-search', () => {
     expect(readJson<any>(join(DATA, 'discovery.json'), {}).title_cursor).toBe(3)
     await wait(2800) // cards are edited at most every 2.5 s
     const text = calls.map(c => c.payload.text ?? '').join('\n')
-    expect(text).toContain('0 filtered out · 2 being prepared (1 with a different title)') // the sort could not run here: nothing is lost
+    expect(text).toContain('0 filtered out · 2 being prepared (1 with a different title)') // both already sorted on an earlier run
     release()
     await app.stop()
   }, 10_000)
@@ -465,6 +486,39 @@ describe('auto-search', () => {
     release()
     await app.stop()
   }, 10_000)
+  // Runs one search whose sort fails `fails` times, then scores every job 90.
+  async function search(candidates: any[], fails: number) {
+    const input = join(DATA, 'run', 'llm', 'screen-x.in.json')
+    writeJson(input, { jobs: 'cards' })
+    let tries = 0
+    const m = makeApp(a => {
+      if (a[0] === 'discover') return { ok: true, boards: 1, sites: [], kept: candidates.length, candidates }
+      if (a[0] !== 'llm' || a[2] !== 'screen') return undefined
+      if (a[1] === 'input') return ++tries <= fails ? { ok: false, code: 'internal' } : { ok: true, file: input }
+      return { ok: true, scores: JSON.parse(a[a.indexOf('--extra') + 1]).ids.map((id: string) => ({ id, score: 90, reason: 'x' })), filtered: 0 }
+    })
+    writeJson(join(DATA, 'settings.json'), { ...DEFAULT_SETTINGS, paired_user_id: 42, onboarded: true })
+    writeJson(join(DATA, 'discovery.json'), { last_expand: Date.now() })
+    await m.app.route({ chat: { id: 42 }, callbackQuery: { message: { message_id: 9 } } } as any, 'd:run', {})
+    await wait(400)
+    // job tasks run (and end) at once here, so read which ones started from their `job new` calls
+    const jobs = m.pyCalls.filter(a => a[0] === 'job' && a[1] === 'new').map(a => a[2].split('/').pop())
+    m.release()
+    await m.app.stop()
+    return { jobs, tries }
+  }
+  const cand = (id: string, tier?: string, url = `https://job-boards.greenhouse.io/acme/jobs/${id}`) => ({ job_id: id, title: id, company: 'Acme', url, tier })
+  test('a quick sort that fails twice prepares only exact-title jobs', async () => {
+    expect(await search([cand('r', 'related'), cand('e', 'exact'), cand('m', 'maybe')], 2)).toEqual({ jobs: ['e'], tries: 2 })
+  })
+  test('a quick sort that fails once is retried', async () => {
+    expect(await search([cand('r', 'related'), cand('e', 'exact')], 1)).toEqual({ jobs: ['r', 'e'], tries: 2 })
+  })
+  test('a found job without a usable link is logged, not started', async () => {
+    const n = logSize()
+    expect((await search([cand('bad', 'exact', 'undefined'), cand('e', 'exact')], 0)).jobs).toEqual(['e'])
+    expect(logSince(n)).toContain('bad url: bad undefined')
+  })
 })
 
 describe('logging', () => {

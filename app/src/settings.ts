@@ -132,9 +132,13 @@ export function valueText(spec: Spec, s: Settings): string {
 }
 
 export function settingsRoot(s: Settings, companies: number): Page {
+  const f = s.filters, none = !f.titles.length
+  // The search at a glance: titles · workplace · pay floor. With no titles nothing can be found, so that is the one thing to do here.
+  const look = none ? '⚠️ No job titles yet: add some so I know what to look for'
+    : [short(f.titles.join(', '), 40), label(f.remote), f.min_salary != null && `${money(f.min_salary, f.currency)}+`].filter(Boolean).join(' · ')
   const lines = [
     heading('⚙️', 'Settings'), note('Tap a group to see and change what is in it.'), '',
-    `🎯 <b>What I look for</b>\n${note(esc(short(s.filters.titles.join(', ') || 'No job titles yet', 60)))}`,
+    `🎯 <b>What I look for</b>\n${note(esc(look))}`,
     `📨 <b>How I apply</b>\n${note(s.apply.mode === 'auto' ? `Auto-apply at ${s.apply.auto_min_score}+ · skip below ${s.apply.min_match_score}` : `You approve every application · skip below ${s.apply.min_match_score}`)}`,
     `🔭 <b>Auto-search</b>\n${note(s.discovery.enabled ? `On, every ${s.discovery.interval_hours} h · ${companies} compan${companies === 1 ? 'y' : 'ies'} watched` : 'Off')}`,
     `🔔 <b>Notifications</b>\n${note(`${Object.values(s.notify).filter(v => v === 'loud').length} kinds ring${s.notify.digest === 'daily' ? ' · one daily digest' : ''} · quiet hours ${s.quiet_hours.enabled ? `${s.quiet_hours.from}–${s.quiet_hours.to}` : 'off'}`)}`,
@@ -143,7 +147,7 @@ export function settingsRoot(s: Settings, companies: number): Page {
   return {
     text: lines.join('\n'),
     rows: [
-      [{ text: '🎯 What I look for', data: 'S:search' }, { text: '📨 How I apply', data: 'S:apply' }],
+      [{ text: '🎯 What I look for', data: 'S:search', ...(none ? { style: 'primary' as const } : {}) }, { text: '📨 How I apply', data: 'S:apply' }],
       [{ text: '🔭 Auto-search', data: 'S:auto' }, { text: '🔔 Notifications', data: 'S:quiet' }],
       [{ text: practiceOn(s) ? '🧪 Practice mode: On' : '🚀 Practice mode: Off', data: 'P:show' }],
       [{ text: '🔑 Job site logins', data: 'L:show' }],

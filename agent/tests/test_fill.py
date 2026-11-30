@@ -115,6 +115,21 @@ def test_required_box_left_empty_is_named_on_the_card(tmp_path):
     assert json.loads((store.jdir(tmp_path, JID) / "fill_report.json").read_text())["empty_required"] == ["surprise"]
 
 
+def test_required_box_the_plan_skipped_becomes_a_question(tmp_path):
+    """A box the API called optional but the page requires: asked under Open Questions, not handed to a window."""
+    mkjob(tmp_path)
+    j = store.jdir(tmp_path, JID)
+    plan = json.loads((j / "plan.json").read_text())
+    plan["fields"] = [{**r, "action": "skip", "value": None} if r["fid"] == "question_100" else r for r in plan["fields"]]
+    (j / "plan.json").write_text(json.dumps(plan))
+    page = FORM.replace('<input id="question_100" type="text">', '<input id="question_100" type="text" required>')
+    res = fill.fill_job(tmp_path, JID, True, prepare=lambda c: serve(c, page))
+    assert res["code"] == "needs_answers" and res["fids"] == ["question_100"]
+    q = res["questions"][0]
+    assert q["fid"] == "question_100" and q["qid"] == "q1" and q["kind"] == "text" and q["save_key"]
+    assert store.status(tmp_path, JID)["status"] == "READY"  # the app asks, then plans and fills again
+
+
 def test_fill_needs_ready_status_and_a_valid_plan(tmp_path):
     jid = mkjob(tmp_path, "FILLED_DRY")
     with pytest.raises(store.JobError) as e:
@@ -125,3 +140,17 @@ def test_fill_needs_ready_status_and_a_valid_plan(tmp_path):
     with pytest.raises(store.JobError) as e:
         fill.fill_job(tmp_path / "b", b, True)
     assert e.value.code == "bad_plan"
+
+
+def test_handoff_reason_names_the_real_cause():
+    from playwright.sync_api import TimeoutError as PwTimeout
+
+    class TargetClosedError(Exception):
+        pass
+
+    assert fill.handoff_reason(Exception("ProcessSingleton: profile in use"), "open")[0] == "busy"
+    assert "closed" in fill.handoff_reason(TargetClosedError("x"), "field")[1]
+    assert "closed" in fill.handoff_reason(Exception("Page.goto: net::ERR_ABORTED; maybe frame was detached?"), "load")[1]
+    assert "never loaded" in fill.handoff_reason(Exception("net::ERR_NAME_NOT_RESOLVED"), "load")[1]
+    assert "never showed up" in fill.handoff_reason(PwTimeout("Timeout 3600000ms exceeded"), "field")[1]
+    assert fill.handoff_reason(ValueError("x"), "fill") == ("not_filled", "I couldn't fill the form in this time")

@@ -6,6 +6,7 @@ import { code, parseCsv } from '../src/jobs'
 import { ago, parseList, parseNumber, splitMsg, until, type Page } from '../src/kit'
 import * as OB from '../src/onboarding'
 import * as P from '../src/pages'
+import { noGhPage } from '../src/repair'
 import * as ST from '../src/settings'
 import { DEFAULT_SETTINGS, SETTINGS_FILE, SettingsSchema, getPath, inWindow, loadSettings, trySettingsUpdate, writeJson, type Settings } from '../src/state'
 
@@ -279,6 +280,15 @@ describe('cards', () => {
     expect(p.text).toContain('Reading the posting')
     expect(p.text).toContain('Checked 4 companies')
   })
+  test('a search card shows the live action once, on the job being worked on, after the summary', () => {
+    const c: Card = { key: 'd', mode: 'multi', icon: '🔭', title: 'Auto-search', state: 'running', note: 'Checked 4 companies', active: 'b', doing: 'Filling in the form',
+      jobs: [{ job_id: 'a', title: 'A · X', details: {} }, { job_id: 'b', title: 'B · Y', details: {}, stage: 'fill' }] }
+    const t = renderCard(c).text
+    expect(t.split('Filling in the form').length).toBe(2)
+    expect(t).not.toContain('↳')
+    expect(t.indexOf('Checked 4 companies')).toBeLessThan(t.indexOf('B · Y'))
+    expect(renderCard({ ...c, active: undefined, jobs: [] }).text).toContain('↳ <i>Filling in the form</i>') // still searching: no job to put it on
+  })
   test('ended cards: two buttons a row, the posting on its own, and a way to the stuck jobs of a search', () => {
     const fin = { ...finalFor('FAILED', 'LinkedIn only shows this posting to people who are logged in.', 'j1')! }
     const one = renderCard(base({ state: 'ended', ended: Date.now(), jobs: [{ ...base().jobs[0], final: fin }], final: fin }))
@@ -298,17 +308,24 @@ describe('upgrade: screens', () => {
   test('Home leads with the one thing worth doing', () => {
     const c = (jobs: typeof JOBS, s = { ...S(), onboarded: true }) => ({ s, queued: 0, jobs, forms: [] }) as P.HomeCtx
     expect(P.nextAction({ ...c(JOBS), s: S() }).data).toBe('o:resume')
-    expect(P.nextAction(c(JOBS)).text).toBe('🔔 Review your application')
+    expect(P.nextAction(c(JOBS)).text).toBe('🔔 Review · Acme · Data Analyst') // one waiting: the button names it
     expect(P.nextAction(c(JOBS.filter(j => j.status === 'KIT_READY'))).data).toMatch(/^j:kit:/)
     expect(P.nextAction(c([])).data).toBe('s:ae')
     const home = P.home(c(JOBS))
-    expect(home.rows[0][0].text).toBe('🔔 Review your application')
+    expect(home.rows[0][0].text).toBe('🔔 Review · Acme · Data Analyst')
     expect(new Set(datas(home)).size).toBe(datas(home).length) // nothing twice
   })
   test('the review card shows resume changes and offers quick edits', () => {
     const { reviewPage, editValue } = require('../src/review') as typeof import('../src/review')
     const p = reviewPage(REVIEW, true)
     expect(p.text).toContain('<s>Ran weekly reports for sales</s>')
+    expect(p.text).toContain('🟢 86/100 · 📍 Remote (US)') // the shared facts line
+    expect(p.text).toContain('🔒 private')
+    expect(p.text).not.toContain('you told me') // the key lists only the marks this form uses
+    const look = (o: Record<string, string>, titles: string[]) => P.profilePage({ ...S(), filters: { ...S().filters, titles, locations: ['Austin'] } }, o, [], null).rows.flat().find(b => b.style)?.data
+    expect(look({}, ['Analyst'])).toBe('p:edit')
+    expect(look({ full_name: 'J', email: 'e', phone: 'p' }, [])).toBe('S:search')
+    expect(look({ full_name: 'J', email: 'e', phone: 'p' }, ['Analyst'])).toBeUndefined()
     expect(p.text).toContain('Cover letter')
     expect(datas(p)).toContain(`r:ea:${datas(p)[0].slice(5)}`)
     expect(editValue({ action: 'check', value: true }, [], 'no')).toBe(false)
@@ -322,6 +339,11 @@ describe('upgrade: screens', () => {
     expect(p.text).toContain('Why &lt;b&gt;us&lt;/b&gt;?')
     expect(p.text).toContain('<code>Because &amp; so</code>')
     fits(p)
+  })
+  test('a failed filled-in window says why', () => {
+    const { handoffDonePage } = require('../src/applykit') as typeof import('../src/applykit')
+    expect(handoffDonePage(JOBS[1], { ok: false, code: 'not_filled', error: 'The application page never loaded' }).text).toContain('The application page never loaded. Try again')
+    expect(handoffDonePage(JOBS[1], { ok: false, code: 'internal', error: 'KeyError' }).text).not.toContain('KeyError')
   })
   test('statuses for forms I cannot fill', () => {
     expect(finalFor('KIT_READY', '', 'x')?.buttons?.[0].data).toMatch(/^j:ap:/)
@@ -375,6 +397,11 @@ describe('upgrade: digest, receipts and health', () => {
     expect(sent('APPLIED_SELF', 'kit')).toContain('j:kit')
     expect(sent('SKIPPED', 'review')).not.toContain('r:an:')
     expect(sent('SUBMITTED')).not.toContain('r:an:')
+  })
+  test('a job left partway can be continued from its page, unless it is being worked on', () => {
+    const rt = (status: string, running = false) => datas(P.jobPage({ ...JOBS[0], status }, { running, hasForm: false })).some(d => d.startsWith('j:rt:'))
+    for (const s of ['NEW', 'FETCHED', 'SCORED', 'READY', 'FILLED_DRY']) { expect(rt(s)).toBe(true); expect(rt(s, true)).toBe(false) }
+    for (const s of ['AWAITING_APPROVAL', 'APPROVED', 'SUBMITTING', 'SUBMITTED', 'CLOSED']) expect(rt(s)).toBe(false)
   })
   test('health problems in plain words; the Word converter matters only for a .docx resume', () => {
     const checks = [{ name: 'claude login', ok: false, detail: 'x', required: true }, { name: 'docx->pdf converter', ok: false, detail: 'x', required: false }, { name: 'bun', ok: true, detail: '1', required: true }]
@@ -553,5 +580,16 @@ describe('upgrade: dashboard page in Telegram', () => {
     expect(off.rows.flat().some(b => b.web_app)).toBe(false)
     expect(datas(off)).toContain('m:dash:ph')
     fits(on); fits(P.phoneSetupPage(4777))
+  })
+})
+
+describe('repair: GitHub tool missing', () => {
+  test('says what to install and to restart from a new terminal, per platform', () => {
+    const win = noGhPage('win32')
+    expect(win.rows.flat()[0].url).toBe('https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_windows_amd64.msi')
+    expect(win.text).toContain('winget install --id GitHub.cli')
+    expect(noGhPage('darwin').text).toContain('brew install gh')
+    expect(noGhPage('linux').rows.flat()[0].url).toBe('https://cli.github.com')
+    for (const p of [win, noGhPage('darwin')]) { expect(p.text).toContain('<b>new</b> terminal'); expect(p.text).toContain('gh auth login'); fits(p) }
   })
 })

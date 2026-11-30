@@ -3,9 +3,9 @@
 import { InputFile, type Api } from 'grammy'
 import { existsSync, rmSync } from 'fs'
 import { basename, join } from 'path'
-import { allJobs, canOpenForm, code, findJob, jobDir, jobIds, JOB_RE, logDecision } from './jobs'
+import { allJobs, canOpenForm, code, findJob, jobDir, jobIds, JOB_RE, logDecision, readJob } from './jobs'
 import { readSection } from './profile'
-import { breakdownLines, clock, esc, heading, kb, mustHaveLine, note, pairs, plural, quote, short, splitMsg, type Btn, type Page } from './kit'
+import { breakdownLines, clock, esc, heading, jobMeta, kb, mustHaveLine, note, pairs, plural, quote, short, splitMsg, type Btn, type Page } from './kit'
 import type { Breakdown, MustHave } from './jobs'
 import { runJobagent, type Run } from './runner'
 import { DATA, log, logError, loadSettings, practiceOn, readJson, trySettingsUpdate, writeJson, type Settings } from './state'
@@ -37,7 +37,7 @@ export function changeLines(changes: Change[], max: number): { text: string; sho
 
 const SRC: Record<string, string> = { profile: '👤', generated: '✍️', user: '💬', document: '📎' }
 const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
-const scorePill = (n: number | null) => (n == null ? '' : n >= 80 ? `🟢 ${n}/100` : n >= 60 ? `🟡 ${n}/100` : `🟠 ${n}/100`)
+const LEGEND: [string, string][] = [['profile', '👤 from your profile'], ['user', '💬 you told me'], ['generated', '✍️ drafted by me'], ['document', '📎 file']]
 
 function answerLine(a: Review['answers'][number], labelMax: number, valueMax: number): string {
   const v = cut(a.value, valueMax)
@@ -47,12 +47,12 @@ function answerLine(a: Review['answers'][number], labelMax: number, valueMax: nu
 export function reviewText(rv: Review, practice: boolean, extra?: string): string {
   const head = [
     heading('📋', `${esc(rv.company || 'Unknown company')} · ${esc(rv.role || 'Unknown role')}`),
-    [rv.score != null && `Match ${scorePill(rv.score)}`, rv.location && `📍 ${esc(rv.location)}`, rv.salary && `💵 ${esc(rv.salary)}`].filter(Boolean).join('  ·  '),
+    jobMeta(rv),
     ...breakdownLines(rv.breakdown ?? {}).map(l => note(l)),
     '',
     ...(rv.must_haves?.length ? [`<b>They require</b> ${mustHaveLine(rv.must_haves)}`] : []),
     ...(rv.coverage?.after != null ? [`🔑 Keywords on your resume: ${rv.coverage.before}% → <b>${rv.coverage.after}%</b>${rv.coverage.missing?.length ? note(` · missing: ${esc(rv.coverage.missing.join(', '))}`) : ''}`] : []),
-    ...(rv.reasons.length ? [`<b>Why it fits</b>`, ...rv.reasons.map(r => `• ${esc(r)}`)] : []),
+    ...(rv.reasons.length ? [...(rv.must_haves?.length || rv.coverage?.after != null ? [''] : []), `<b>Why it fits</b>`, ...rv.reasons.map(r => `• ${esc(r)}`)] : []),
     ...(rv.dealbreakers.length ? [`⚠️ <b>Heads up:</b> ${esc(rv.dealbreakers.join('; '))}`] : []),
     ...(rv.unusual.length ? [`⚠️ <b>Unusual fields</b> (left blank, never filled automatically): ${esc(rv.unusual.join(', '))}`] : []),
   ]
@@ -66,7 +66,9 @@ export function reviewText(rv: Review, practice: boolean, extra?: string): strin
     practice ? `🧪 ${note('Practice mode is on: approving records a practice run and sends nothing.')}` : '🚀 <b>Approving sends this application to the employer.</b>',
     extra ?? '',
   ].filter((x, i, a) => x !== '' || (i > 0 && a[i - 1] !== ''))
-  const legend = note('👤 from your profile · 💬 you told me · ✍️ drafted by me · 📎 file · 🔒 private')
+  // Only the marks this form uses: a five-item key for a two-item list is noise.
+  const used = new Set(rv.answers.map(a => (a.sensitive ? 'private' : SRC[a.source] ? a.source : 'profile')))
+  const legend = note([...LEGEND, ['private', '🔒 private']].filter(([k]) => used.has(k)).map(([, t]) => t).join(' · '))
   const ch = changeLines(rv.changes ?? [], 1100)
   const extras = [
     ...(ch.shown ? ['', `<b>📝 What I changed on your resume</b>${ch.shown < (rv.changes ?? []).length ? note(` (${ch.shown} of ${rv.changes!.length})`) : ''}`, quote(ch.text, true)] : []),
@@ -135,6 +137,9 @@ export type Autopilot = { fails?: number; hold?: { at: string; why: string } | n
 export type ApState = { sent: number; hold: boolean; real?: Record<string, number> }
 // v3 P2: the reasons offered after Skip (the first item is what feedback.jsonl stores; feedback.REASONS in Python must match)
 export const SKIP_REASONS = [['pay', '💵 Pay'], ['location', '📍 Location'], ['kind of work', '🧭 Kind of work'], ['company', '🏢 Company'], ['level', '📶 Level'], ['other', '💬 Other']] as const
+export const skipWhy = (c: string, from: 'r' | 'j'): Btn[] => SKIP_REASONS.map(([, label], i) => ({ text: label, data: `${from}:sk:${c}:${i}` }))
+export const SKIP_ASK = '<b>What was off?</b> One tap helps me pick better ones.'
+export const skipNoted = (reason: string) => `Noted: ${reason}. I'll weigh that for the next ones.`
 // v3 P3: real submissions so far per form type. A submitted job later CLOSED still counts.
 export const FIRST_REAL = 3
 export function realSent(now = Date.now()): Record<string, number> {
@@ -297,7 +302,7 @@ export function createReview(d: Deps) {
     return [
       heading('🚀', `Auto-applying in ${mmss(at - now)}`),
       `<b>${esc(rv.company)} · ${esc(rv.role)}</b>`,
-      [rv.score != null && `Match ${scorePill(rv.score)}`, rv.location && `📍 ${esc(rv.location)}`, rv.salary && `💵 ${esc(rv.salary)}`].filter(Boolean).join('  ·  '),
+      jobMeta(rv),
       ...(rv.reasons.length ? ['', ...rv.reasons.slice(0, 2).map(r => `• ${esc(r)}`)] : []),
       '', note(practice ? 'Practice mode is on: nothing will be sent.' : 'Tap Cancel to stop it, or Review to see everything first.'),
     ].join('\n')
@@ -357,7 +362,8 @@ export function createReview(d: Deps) {
     const g = await run(['job', 'get', id])
     if (!g.ok || (g.status !== 'FILLED_DRY' && g.status !== 'AWAITING_APPROVAL')) throw new Error(`job is ${g.status ?? 'unknown'}: it must be FILLED_DRY (run fill --dry-run, then review build)`)
     const h = await run(['review', 'hash', id])
-    if (!h.ok || h.plan_hash !== rv.plan_hash) throw new Error('review.json is stale (plan.json or an upload changed): re-run fill --dry-run and review build')
+    if (!h.ok) throw new Error(`review hash failed: ${h.code}`)
+    if (h.plan_hash !== rv.plan_hash) throw new Error('review.json is stale (plan.json or an upload changed): re-run fill --dry-run and review build')
     if (g.status === 'FILLED_DRY') { const s = await run(['job', 'set-status', id, 'AWAITING_APPROVAL']); if (!s.ok) throw new Error(String(s.error)) }
     const s = loadSettings(), practice = practiceOn(s)
     const why = s.apply.mode === 'auto' ? autoGate(rv, s, apState()) : null
@@ -471,8 +477,13 @@ export function createReview(d: Deps) {
       const r = SKIP_REASONS[parseInt(arg, 10)]
       if (!r) return undefined
       logDecision(id, 'skip_reason', r[0])
-      return done('⏭', 'Skipped', note(`Noted: ${r[0]}. I'll weigh that for the next ones.`))
+      return done('⏭', 'Skipped', note(skipNoted(r[0])))
     }
+    const skipped = (): Page => {
+      const p = done('⏭', 'Skipped', SKIP_ASK)
+      return { ...p, rows: [...pairs(skipWhy(c, 'r'), 3), ...p.rows] }
+    }
+    if (act === 'sk' && readJob(id)?.status === 'SKIPPED') return skipped() // a double tap: already done and logged
     if (act === 'sk' || act === 'nv') {
       cancelAuto(id)
       if (act === 'nv' && rv.company) {
@@ -484,8 +495,7 @@ export function createReview(d: Deps) {
       d.refresh()
       if (!s.ok) return `Could not skip: ${s.error}`
       if (act === 'nv') return done('🚫', 'Never this company', note(`I won't apply to ${esc(rv.company)} again. Undo under Settings → What I look for → Companies to avoid.`))
-      const p = done('⏭', 'Skipped', '<b>What was off?</b> One tap helps me pick better ones.')
-      return { ...p, rows: [...pairs(SKIP_REASONS.map(([, label], i) => ({ text: label, data: `r:sk:${c}:${i}` })), 3), ...p.rows] }
+      return skipped()
     }
     return undefined
   }

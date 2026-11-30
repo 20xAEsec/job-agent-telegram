@@ -212,8 +212,12 @@ def _in_tailor_ats(d: Path, job: str, extra: dict) -> dict:
     bank = _load(d / "resume_bank.json")
     if not isinstance(bank, dict):
         raise DocError("no_bank", "resume_bank.json is missing: run the resume_bank call first")
+    # `on_resume` is the accept check's own test: without it the plan guesses which terms the user has and is refused for the
+    # rest (most postings name more terms than a resume backs), which costs a second call on nearly every job.
+    fn = ats.norm(_facts_text(d, tailor._texts(d)))
+    kws = [{**k, "on_resume": any(ats.has(fn, x) for x in ats._terms(k))} for k in ats.keywords(an)]
     return {"bank": bank, **_bank_facts(d), "years_experience": years, "role": an.get("role"), "company": an.get("company"),
-            "ats_keywords": ats.keywords(an), "match": an.get("match") or {}, "main_resume_pages": _pages(d),
+            "ats_keywords": kws, "match": an.get("match") or {}, "main_resume_pages": _pages(d),
             **_retry(store.jdir(d, job) / "tailor_plan.json", extra)}
 
 
@@ -313,8 +317,8 @@ def _in_screen(d: Path, job, extra: dict) -> dict:
     s = _settings(d)
     f = s.get("filters") or {}
     from .discover import tiers
-    return {"user": {**{k: f.get(k) for k in ("titles", "related_titles", "experience_level", "years_experience", "country", "remote", "min_salary", "currency",
-                                              "job_types")}, "top_skills": tiers.skills(d)[:15]},
+    return {"user": {**{k: f.get(k) for k in ("titles", "related_titles", "experience_level", "years_experience", "country", "locations", "remote", "min_salary",
+                                              "currency", "job_types")}, "top_skills": tiers.skills(d)[:15]},
             "feedback": feedback.summary(d),
             "jobs": _wrap("job listings", [{**{k: cands[i].get(k) for k in ("title", "company", "location", "salary_max", "tier")}, "id": i,
                                             "excerpt": _s(cands[i].get("excerpt"), 800)} for i in ids])}
@@ -438,8 +442,12 @@ def _truth(d: Path):
     """What a tailored resume may say: the resume texts, the checked bank, the facts text and the achievements."""
     texts = tailor._texts(d)
     bank = tailor._read_bank(d, texts)
+    return texts, bank, _facts_text(d, texts), _bank_facts(d)["achievements"]
+
+
+def _facts_text(d: Path, texts: dict) -> str:
     secs = _sections(d)
-    return texts, bank, "\n".join([*texts.values(), *(secs.get(k, "") for k in tailor.FACT_SECTIONS)]), _bank_facts(d)["achievements"]
+    return "\n".join([*texts.values(), *(secs.get(k, "") for k in tailor.FACT_SECTIONS)])
 
 
 def _acc_tailor_ats(d: Path, job: str, ans: dict, extra: dict) -> dict:

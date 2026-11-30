@@ -11,15 +11,15 @@ import { startBridge, type ToolResult } from './bridge'
 import { createCards, finalFor, recordStage, typicalMs, type Card, type Final, type JobLine, type Stage } from './cards'
 import * as F from './forms'
 import { allJobs, code, findJob, jobDir, jobTitle, JOB_RE, lastDetail, logDecision, readDecisions, readJob, readOutcomes, readScreened, canOpenForm } from './jobs'
-import { clock, CURRENCIES, esc, heading, isUS, kb, nav, note, parseList, parseNumber, plural, quote, short, splitMsg, type Btn, type Page } from './kit'
+import { clock, CURRENCIES, esc, heading, isUS, kb, nav, note, pairs, parseList, parseNumber, plural, quote, short, splitMsg, type Btn, type Page } from './kit'
 import * as OB from './onboarding'
 import { handoffDonePage, handoffPage, kitPage, readKit } from './applykit'
 import { insightsPage, scoreSuggestion } from './insights'
 import { looksLikeAddress, pageButtons, phoneUrl, plain, setPhoneUrl, startDashboard, TAPS, type DashDeps } from './dashboard'
 import * as P from './pages'
 import { boardCount, readAnswers, readBoards, readSection } from './profile'
-import { createReview, loadAutopilot, realSent, reviewPage, type JobPending } from './review'
-import { approve as approveFix, discardedPage, failedPage, FIX_BUTTON, FIX_ID, proposalPage, readProposal, sharedPage } from './repair'
+import { createReview, loadAutopilot, realSent, reviewPage, SKIP_ASK, SKIP_REASONS, skipNoted, skipWhy, type JobPending } from './review'
+import { approve as approveFix, discardedPage, failedPage, FIX_BUTTON, FIX_ID, noGhPage, proposalPage, readProposal, sharedPage } from './repair'
 import { killHelpers, runJobagent, type Run } from './runner'
 import * as ST from './settings'
 import {
@@ -357,6 +357,7 @@ export function createApp(o: { token: string; run?: Run; exec?: Parameters<typeo
   }
   // Self-repair: the user's Claude reads the logs and prepares a fix; the user approves before anything is shared.
   function startFix(trigger: 'button' | 'command') {
+    if (!Bun.which('gh')) { const p = noGhPage(); void sendTo(p.text, p.rows).catch(e => log(`no-gh note failed: ${e}`)); return null }
     const busy = agent.live('work')?.task.kind === 'repair' || agent.queued('work').some(t => t.kind === 'repair')
     return busy ? { existing: true } : startTask({ kind: 'repair', title: 'Looking into a problem', payload: { trigger } })
   }
@@ -416,13 +417,18 @@ export function createApp(o: { token: string; run?: Run; exec?: Parameters<typeo
     if (!r.kept) { end({ emoji: '✅', text: [`Checked ${where}: nothing new fits your settings yet. Try more titles or places, or send me a link to a job you like.`, ...slow].join(' '), buttons: [{ text: '🎯 What I look for', data: 'S:search' }] }); return refresh() }
     const cap = reason === 'first' ? 3 : (usage.five_hour ?? 0) > 0.8 ? 2 : PREP_MAX // save the user's Claude limit when it is nearly used up
     if (reason !== 'timer' || cards.get(key)) card(c => { c.doing = `Sorting ${plural(r.kept, 'job')} that fit your settings` }) // hourly runs stay quiet unless a job is prepared
-    const sorted = await quickSort(r.candidates as any[], cap)
+    const openable = (r.candidates as any[]).filter(x => {
+      const ok = /^https?:\/\/\S+$/.test(String(x.url))
+      if (!ok) log(`discovery job skipped, bad url: ${x.job_id} ${String(x.url).slice(0, 200)}`)
+      return ok
+    })
+    const sorted = await quickSort(openable, cap)
     if (cards.get(key)?.state === 'ended') return refresh() // stopped while sorting
     const take = sorted.take
     const out = Object.entries(r.dropped ?? {}).reduce((n, [k, v]) => n + (k === 'title' ? 0 : Number(v)), 0) + sorted.filtered
     const other = take.filter(x => x.tier && x.tier !== 'exact').length
     const summary = `Checked ${where}: ${plural(r.new ?? r.kept, 'new job')} · ${out} filtered out · ${take.length} being prepared${other ? ` (${other} with a different title)` : ''}${sorted.later ? ` · ${sorted.later} more next run` : ''}.${slow.length ? ` ${slow.join(' ')}` : ''}`
-    if (!take.length) { end({ emoji: '✅', text: `${summary} None looked like your kind of work this time.`, buttons: [{ text: '🔎 Filtered out', data: 'fo:list' }, { text: '🎯 What I look for', data: 'S:search' }] }); return refresh() }
+    if (!take.length) { end({ emoji: '✅', text: sorted.later ? summary : `${summary} None looked like your kind of work this time.`, buttons: [{ text: '🔎 Filtered out', data: 'fo:list' }, { text: '🎯 What I look for', data: 'S:search' }] }); return refresh() }
     card(c => {
       c.state = 'running'; c.doing = 'Waiting for my turn'
       c.note = summary
@@ -438,20 +444,23 @@ export function createApp(o: { token: string; run?: Run; exec?: Parameters<typeo
   }
   // v3 S4: one cheap call per 25 jobs code kept scores them all; only the best (at least min_match_score - 10) get the full read.
   // Python filters out the low ones for good and remembers the rest, so a job not prepared this run is not sorted again.
-  // A sort that fails keeps the unsorted jobs in poll's order: nothing is lost, it just costs full reads.
+  // A sort that fails twice lets only unsorted exact-title jobs through, in poll's order; the others aren't marked seen, so the next poll offers them again.
   async function quickSort(cands: any[], cap: number): Promise<{ take: any[]; filtered: number; later: number }> {
     const bar = loadSettings().apply.min_match_score - 10
     let filtered = 0, failed = false
     const fresh = cands.filter(x => !x.screen)
     for (let i = 0; i < fresh.length && !failed; i += SCREEN_BATCH) {
       const ids = fresh.slice(i, i + SCREEN_BATCH).map(x => String(x.job_id))
-      const a = await LLM.call('screen', undefined, { ids }, { run, exec: o.llmExec, onUsage, model: LLM.MODEL.screen })
+      const sort = () => LLM.call('screen', undefined, { ids }, { run, exec: o.llmExec, onUsage, model: LLM.MODEL.screen })
+      let a = await sort()
+      if (!a.ok) a = await sort()
       if (!a.ok) { failed = true; log(`quick sort failed (${a.kind}): the rest go on unsorted`); break }
       filtered += Number(a.data.filtered ?? 0)
       for (const sc of a.data.scores ?? []) { const x = fresh.find(c => c.job_id === sc.id); if (x) x.screen = { score: sc.score, reason: sc.reason } }
     }
-    const ok = cands.filter(x => (x.screen ? x.screen.score >= bar : failed)).sort((a, b) => (b.screen?.score ?? -1) - (a.screen?.score ?? -1))
-    return { take: ok.slice(0, cap), filtered, later: Math.max(0, ok.length - cap) }
+    const waits = (x: any) => failed && !x.screen && !!x.tier && x.tier !== 'exact'
+    const ok = cands.filter(x => (x.screen ? x.screen.score >= bar : failed && !waits(x))).sort((a, b) => (b.screen?.score ?? -1) - (a.screen?.score ?? -1))
+    return { take: ok.slice(0, cap), filtered, later: Math.max(0, ok.length - cap) + cands.filter(waits).length }
   }
   // The search card ends once every job it started has finished.
   function finishSearchIfDone(key: string) {
@@ -968,6 +977,14 @@ export function createApp(o: { token: string; run?: Run; exec?: Parameters<typeo
   const loginsNow = (note?: string, site?: string) =>
     ST.loginsPage(readJson<Record<string, ST.SiteLogin>>(join(DATA, 'login_status.json'), {}), note, site ? { site, n: needLogin(site).length } : undefined)
 
+  // The card a Skip was tapped on: its job's line ends as Skipped, with the reason buttons or the thanks.
+  function skipCard(msg: number, id: string, line: string, why?: Btn[]) {
+    cards.update(cards.all().find(c => c.msg === msg)!.key, c => {
+      for (const l of c.jobs) if (l.job_id === id) l.final = { ...finalFor('SKIPPED', '', id)!, text: `Skipped. ${line}`, why }
+      if (c.mode === 'job') c.final = c.jobs[0]?.final
+    })
+  }
+
   // ---- Callback router: returns the page to show in place, a short toast, or nothing ----
   async function route(ctx: Context, data: string, toast: { text?: string }): Promise<Page | string | undefined> {
     const s = loadSettings()
@@ -1025,6 +1042,16 @@ export function createApp(o: { token: string; run?: Run; exec?: Parameters<typeo
       await api.sendDocument(chat, new InputFile(r.path, 'jobagent-applications.csv'), { caption: `📋 ${(r.rows as unknown[]).length} jobs. Opens in Excel, Numbers or Google Sheets.`, disable_notification: true })
       return '⬇️ Sent below'
     }
+    if ((m = /^j:sk:([0-9a-f]{8}):(\d)$/.exec(data))) { // why, tapped after Skip; no review.json needed (kit jobs have none)
+      const id = findJob(m[1]), j = id ? readJob(id) : null, r = SKIP_REASONS[Number(m[2])]
+      if (!id || !j || j.deleted || !r) return 'That job no longer exists.'
+      logDecision(id, 'skip_reason', r[0])
+      toast.text = `Noted: ${r[0]}`
+      if (cards.all().some(c => c.msg === msg)) { skipCard(msg, id, skipNoted(r[0])); return undefined }
+      return { text: `${heading('⏭', 'Skipped')}
+${esc(jobTitle(j))}
+${note(skipNoted(r[0]))}`, rows: [[{ text: '📋 Jobs', data: 'J:a:0' }, { text: '🏠 Home', data: 'm:home' }]] }
+    }
     if ((m = /^j:(v|rt|any|x|sk|o|ap|kit|rc|fu|zz|pr|go|of|dl|dx):([0-9a-f]{8})(?::([iorg]))?$/.exec(data))) {
       const id = findJob(m[2]), j = id ? readJob(id) : null
       if (!id || !j || j.deleted) return 'That job no longer exists.'
@@ -1073,13 +1100,18 @@ export function createApp(o: { token: string; run?: Run; exec?: Parameters<typeo
       }
       if (m[1] === 'x') { stopTasks(t => t.job_id === id || !!cards.get(t.id)?.jobs.some(l => l.job_id === id)); toast.text = '✋ Stopped'; return detail() }
       if (m[1] === 'sk') {
-        stopTasks(t => t.job_id === id)
-        const r = await run(['job', 'set-status', id, 'SKIPPED', '--detail', 'you skipped it'])
-        if (!r.ok) return `Could not skip: ${r.error}`
-        logDecision(id, 'skip')
-        toast.text = '⏭ Skipped'; refresh()
-        if (onCard) { cards.update(cards.all().find(c => c.msg === msg)!.key, c => { for (const l of c.jobs) if (l.job_id === id) l.final = finalFor('SKIPPED', 'you skipped it', id); if (c.mode === 'job') c.final = c.jobs[0]?.final }); return undefined }
-        return detail()
+        if (j.status !== 'SKIPPED') { // a double tap: already done and logged
+          stopTasks(t => t.job_id === id)
+          const r = await run(['job', 'set-status', id, 'SKIPPED', '--detail', 'you skipped it'])
+          if (!r.ok) return `Could not skip: ${r.error}`
+          logDecision(id, 'skip'); refresh()
+        }
+        toast.text = '⏭ Skipped'
+        if (onCard) { skipCard(msg, id, 'What was off?', skipWhy(m[2], 'j')); return undefined }
+        const p = await detail()
+        return { text: `${p.text}
+
+${SKIP_ASK}`, rows: [...pairs(skipWhy(m[2], 'j'), 3), ...p.rows] }
       }
       if (m[1] === 'go') { // a practice run, now for real: prepared and reviewed again, so nothing is sent without a fresh Approve
         if (j.status !== 'DRY_RUN_DONE') return 'This one is not a practice run.'
@@ -1121,7 +1153,7 @@ export function createApp(o: { token: string; run?: Run; exec?: Parameters<typeo
         return detail()
       }
     }
-    if (data === 'fix:go') return startFix('button').existing ? 'Already looking into it' : '🔧 On it'
+    if (data === 'fix:go') { const r = startFix('button'); return !r ? 'One thing to install first' : r.existing ? 'Already looking into it' : '🔧 On it' }
     if ((m = FIX_ID.exec(data))) return fixDecision(m[1], m[2])
     if ((m = /^u:again:(\w+)$/.exec(data))) { const u = lastUrls.get(m[1]); if (!u) return 'Send me the link again.'; startJobUrl(u); return '🔄 Trying again' }
     if ((m = /^x:([\w-]+)$/.exec(data))) { const k = m[1]; if (searching && k.startsWith('search-')) stoppedSearches.add(k); const hit = stopTasks(t => t.id === k || t.payload.parent === k); finishSearchIfDone(k); return hit || stoppedSearches.has(k) ? '✋ Stopping…' : 'That is already finished.' }
@@ -1702,7 +1734,7 @@ export function createApp(o: { token: string; run?: Run; exec?: Parameters<typeo
     if (!loadSettings().onboarded) return void ctx.reply(note('Finish the setup first.'), OPTS)
     await shortcut(ctx, ctx.message?.text?.startsWith('/review') ? 'reviews' : 'search')
   })
-  bot.command('fix', async ctx => { if (startFix('command').existing) await ctx.reply('🔧 I am already looking into it.') })
+  bot.command('fix', async ctx => { if (startFix('command')?.existing) await ctx.reply('🔧 I am already looking into it.') })
   bot.command('pause', async ctx => { setAgent(false); await ctx.reply(`${heading('⏸', 'Paused')}\n${note('I will finish the current step, then wait. Links you send wait in line.')}`, OPTS) })
   bot.command('resume', async ctx => { setAgent(true); await ctx.reply(`${heading('▶️', 'Running again')}`, OPTS) })
   bot.command('stop', async ctx => {

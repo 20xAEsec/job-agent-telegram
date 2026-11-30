@@ -3,7 +3,7 @@
 import { existsSync } from 'fs'
 import { join } from 'path'
 import { code, jobDir, jobTitle, type Job } from './jobs'
-import { esc, heading, note, short, type Btn, type Page } from './kit'
+import { esc, heading, jobMeta, note, short, type Btn, type Page } from './kit'
 import { readJson } from './state'
 
 export type KitAnswer = { question: string; answer: string }
@@ -37,15 +37,16 @@ export function kitPage(j: Job, kit: ReturnType<typeof readKit>): Page {
     budget -= block.length
     answers.push(block)
   }
+  // "I applied" alone on its row; Skip sits with the way out, away from it, so a slip cannot throw the kit away.
   const rows: Btn[][] = [
-    [{ text: '✅ I applied', data: `j:ap:${c}`, style: 'success' }, { text: '⏭ Skip it', data: `j:sk:${c}` }],
+    [{ text: '✅ I applied', data: `j:ap:${c}`, style: 'success' }],
     ...(j.url ? [[{ text: '🔗 Open the posting', url: j.url }]] : []),
-    [{ text: '📋 Jobs', data: 'J:a:0' }, { text: '🏠 Home', data: 'm:home' }],
+    [{ text: '⏭ Skip it', data: `j:sk:${c}` }, { text: '📋 Jobs', data: 'J:a:0' }, { text: '🏠 Home', data: 'm:home' }],
   ]
   return {
     text: [
       heading('🧰', `Apply yourself · ${esc(short(jobTitle(j), 60))}`),
-      [j.score != null && `📊 Match ${j.score}/100`, j.location && `📍 ${esc(j.location)}`, j.salary && `💵 ${esc(j.salary)}`].filter(Boolean).join('  ·  '),
+      jobMeta(j),
       note("I can't fill this kind of application form, so I prepared everything for you."),
       '', ...steps,
       ...(answers.length ? ['', ...answers] : []),
@@ -67,12 +68,14 @@ export function handoffPage(j: Job, practice: boolean): Page {
     rows: j.url ? [[{ text: '🔗 Open the posting', url: j.url }]] : [],
   }
 }
-export function handoffDonePage(j: Job, r: { ok?: boolean; code?: string; submitted?: boolean; unfilled?: unknown }): Page {
+export function handoffDonePage(j: Job, r: { ok?: boolean; code?: string; error?: unknown; submitted?: boolean; unfilled?: unknown }): Page {
   const c = code(j.id), name = esc(short(jobTitle(j), 60))
   if (r.ok && r.submitted) return { text: `${heading('✅', 'Application sent')}\n${name}\n${note('I saw the confirmation page and marked it as applied.')}`, rows: [[{ text: '📋 Jobs', data: 'J:a:0' }, { text: '🏠 Home', data: 'm:home' }]] }
   const unfilled = Array.isArray(r.unfilled) ? r.unfilled.slice(0, 8).map(x => `• ${esc(short(String(x), 80))}`) : []
   const why = r.ok ? "I didn't see a confirmation page. If you sent it, tap I applied."
-    : r.code === 'busy' ? 'Another JobAgent browser window is open. Close it and try again.' : "I couldn't fill the form in this time. Try again, or apply from the posting."
+    : r.code === 'busy' ? 'Another JobAgent browser window is open. Close it and try again.'
+    // not_filled carries fill.handoff_reason's fixed plain words; other codes' errors can be type names
+    : `${r.code === 'not_filled' && typeof r.error === 'string' && r.error ? esc(short(r.error, 160)) : "I couldn't fill the form in this time"}. Try again, or apply from the posting.`
   return {
     text: [heading('🖥', r.ok ? 'Window closed' : "Couldn't open it"), name, note(why), ...(unfilled.length ? ['', 'I could not fill these:', ...unfilled] : [])].join('\n'),
     rows: [[{ text: '✅ I applied', data: `j:ap:${c}`, style: 'success' }, { text: '🖥 Open again', data: `j:of:${c}` }], ...(j.url ? [[{ text: '🔗 Open the posting', url: j.url }]] : [])],

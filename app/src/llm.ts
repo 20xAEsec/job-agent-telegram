@@ -102,6 +102,13 @@ async function once(name: Name, stdin: string, o: CallOpts): Promise<Once> {
   return { kind: 'answer', data, ms: now() - started, tokens: { input: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0), output: u.output_tokens ?? 0 } }
 }
 
+// Which checks refused an answer, for the log: quoted values and numbers are cut out (they can be resume or posting text).
+export function problemKinds(errors: unknown[]): string {
+  const n = new Map<string, number>()
+  for (const e of errors) { const k = String(e).replace(/(['"]).*?(\1|$)/g, '…').replace(/\d+(\.\d+)?/g, '#').slice(0, 80); n.set(k, (n.get(k) ?? 0) + 1) }
+  return [...n].map(([k, c]) => (c > 1 ? `${c}x ${k}` : k)).join('; ')
+}
+
 // get the input, ask Claude, have Python check and write the answer; on a refused answer, one more try with the errors.
 export async function call(name: Name, job: string | undefined, extra: Record<string, unknown>, o: CallOpts): Promise<CallResult> {
   const jobArgs = job ? ['--job', job] : [], ex = ['--extra', JSON.stringify(extra)]
@@ -119,7 +126,7 @@ export async function call(name: Name, job: string | undefined, extra: Record<st
     const a = await o.run(['llm', 'accept', name, ...jobArgs, '--file', out, ...ex])
     if (a.ok) return { ok: true, data: a }
     if (a.code !== 'rejected') return { ok: false, kind: 'error', error: String(a.error ?? a.code) }
-    log(`llm ${name} ${job ?? ''}: answer refused (${(a.errors ?? []).length} problems)${attempt ? ', giving up' : ', one more try'}`)
+    log(`llm ${name} ${job ?? ''}: answer refused (${(a.errors ?? []).length} problems: ${problemKinds(a.errors ?? [])})${attempt ? ', giving up' : ', one more try'}`)
     if (attempt) return { ok: false, kind: 'rejected', error: String(a.error), errors: a.errors }
     stdin = `${input}\n\nYour previous answer was refused by the checks. Fix every error and answer again.\n${JSON.stringify({ previous_answer: r.data, errors: a.errors })}`
   }

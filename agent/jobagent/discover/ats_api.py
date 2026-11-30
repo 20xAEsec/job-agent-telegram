@@ -23,6 +23,9 @@ MAX_CANDIDATES = 100
 LI_PAGES, LI_GAP = 10, 1.5  # public LinkedIn job pages read per poll (kept candidates only), seconds apart: LinkedIn throttles bursts
 LI_MAYBE = 4  # of those, at most this many for jobs with a different title
 MAX_DETAILS, BOARD_THREADS = 60, 16  # postings read one by one per poll (Greenhouse, Workday...: the rest wait for the next poll); boards listed at once
+# Seconds into a poll after which no more postings are read one by one (the rest wait for the next poll): a slow site must not
+# push the whole poll past the app's 8-minute limit, which throws away everything it found.
+READ_BUDGET = 300
 # Boards read at once per system that throttles by IP (429 when hit in parallel); the rest of the systems share BOARD_THREADS.
 # They also get fewer searches a board and a time budget a poll, read in random order so every board gets its turn over a few polls,
 # and a system that answers 429 is left alone for the rest of the poll.
@@ -136,6 +139,7 @@ def poll(d: Path, now: datetime | None = None) -> dict:
     if not f.get("titles"):
         return {"ok": False, "code": "no_titles", "error": "settings.filters.titles is empty; set job titles first"}
     now = now or datetime.now(timezone.utc)
+    started = time.monotonic()
     src = (s.get("discovery") or {}).get("sources") or DEFAULT_SOURCES
     hours = prefilter.window_hours(f)
     cur = f.get("currency", "USD")
@@ -204,6 +208,7 @@ def poll(d: Path, now: datetime | None = None) -> dict:
                          "code": why, "reason": reason or RULE_WHY.get(why, why)})
 
     users = eligibility.user_countries(f)
+    late = lambda: time.monotonic() - started > READ_BUDGET  # noqa: E731
     for x in raw:
         text, blurb = x.pop("description", "") or "", x.pop("blurb", "") or ""  # a site's copy (saved for `fetch`), a board's text (matched only)
         c = {**x, **{k: _clean(x.get(k)) for k in ("title", "company", "location")}, "url": store.canonical_url(x["url"])}
@@ -235,7 +240,7 @@ def poll(d: Path, now: datetime | None = None) -> dict:
             continue
         g = detect.from_url(c["url"])
         if g["ats"] == "greenhouse" and c.get("board") and not blurb:  # the light listing has no text or pay: read this one posting
-            if details >= MAX_DETAILS:
+            if details >= MAX_DETAILS or late():
                 continue  # the rest on the next poll
             details += 1
             c.update(_gh_detail(g["board"], g["posting_id"], cur))
@@ -244,7 +249,7 @@ def poll(d: Path, now: datetime | None = None) -> dict:
                 drop(why, jid, c)
                 continue
         elif (sys_ := c.pop("detail", None)) in more_ats.DETAILS and not blurb and not text.strip():  # listed without text (Workday...)
-            if details >= MAX_DETAILS:
+            if details >= MAX_DETAILS or late():
                 continue  # the rest on the next poll
             details += 1
             got = more_ats.DETAILS[sys_](c, cur)
@@ -257,7 +262,7 @@ def poll(d: Path, now: datetime | None = None) -> dict:
                 drop("where", jid, c, w[1])
                 continue
         if not text.strip() and c.get("site") == "LinkedIn":  # search results carry no text: read the public page
-            if looked >= LI_PAGES or maybe and li_maybe >= LI_MAYBE:
+            if looked >= LI_PAGES or maybe and li_maybe >= LI_MAYBE or late():
                 if maybe:
                     continue  # no reads left: a later poll
             else:

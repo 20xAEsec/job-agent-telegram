@@ -9,7 +9,7 @@
 /* ===== Theme: one palette, two consumers (the scene reads these back at boot) ===== */
 :root{
   --col-core:#ffffff; --col-inner:#c8f4ff; --col-mid:#35c8f0; --col-outer:#0d3f6b; --col-spark:#e6fbff; --col-accent:#9dffd6;
-  --bg:#000; --ink:#eaf7ff; --ink-dim:#9fb9c9; --ink-faint:#6c8797;
+  --bg:#000; --ink:#eaf7ff; --ink-dim:#a6bfce; --ink-faint:#8aa3b3; /* faint: 4.5:1+ even over the brightest light behind glass */
   --panel:rgba(3,11,20,.76); --panel-solid:rgba(3,10,18,.95); --well:rgba(2,9,16,.55); --well-hi:rgba(200,244,255,.07);
   --hairline:rgba(200,244,255,.11); --hairline-hi:rgba(200,244,255,.26);
   --good:#9dffd6; --warn:#fcd38a; --bad:#ff8fa3;
@@ -69,13 +69,14 @@ p{margin:.4em 0}
 .btn--danger:hover{box-shadow:0 0 28px rgba(255,143,163,.2);border-color:rgba(255,143,163,.7)}
 .btn--ghost{background:transparent;border-color:transparent;padding:7px 12px}
 .btn--ghost:hover{background:rgba(200,244,255,.06);border-color:var(--hairline)}
+.btn--ghost.btn--danger{color:var(--bad)} .btn--ghost.btn--danger:hover{border-color:rgba(255,143,163,.5)}
 .btn--sm{padding:6px 13px;font-size:var(--step--2)}
 .btn[disabled],.btn[aria-busy=true]{opacity:.5;cursor:default;transform:none}
 .btn[aria-busy=true]::before{content:"";width:12px;height:12px;border-radius:50%;border:1.5px solid currentColor;border-right-color:transparent;animation:spin .8s linear infinite}
 :focus-visible{outline:2px solid rgba(53,200,240,.95);outline-offset:3px;border-radius:8px}
 .input{width:100%;padding:10px 14px;border-radius:12px;border:1px solid rgba(200,244,255,.14);background:rgba(0,6,12,.5);color:var(--ink);transition:border-color .25s,box-shadow .25s}
 .input::placeholder{color:var(--ink-faint)}
-.input:focus{outline:none;border-color:rgba(53,200,240,.7);box-shadow:0 0 0 3px rgba(53,200,240,.16),0 0 24px rgba(53,200,240,.12)}
+.input:focus,.linkbox:focus-within,.tags:focus-within{outline:none;border-color:rgba(53,200,240,.7);box-shadow:0 0 0 3px rgba(53,200,240,.16),0 0 24px rgba(53,200,240,.12)}
 textarea.input{resize:vertical;min-height:72px;line-height:1.5}
 select.input{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--ink-dim) 50%),linear-gradient(135deg,var(--ink-dim) 50%,transparent 50%);background-position:calc(100% - 18px) 55%,calc(100% - 13px) 55%;background-size:5px 5px;background-repeat:no-repeat;padding-right:36px}
 select.input option{background:#02101c}
@@ -84,7 +85,7 @@ select.input option{background:#02101c}
 .grow{flex:1 1 auto;min-width:0}
 .pill{display:inline-flex;align-items:center;gap:7px;font-size:var(--step--2);padding:4px 11px;border-radius:999px;border:1px solid var(--hairline);color:var(--ink-dim);background:rgba(0,0,0,.25);white-space:nowrap}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--ink-faint);flex:none}
-.dot--on{background:var(--good);box-shadow:0 0 10px var(--good)} .dot--warn{background:var(--warn);box-shadow:0 0 10px var(--warn)} .dot--live{background:var(--col-mid);box-shadow:0 0 12px var(--col-mid);animation:pulse 1.8s ease-in-out infinite}
+.dot--on{background:var(--good);box-shadow:0 0 10px var(--good)} .dot--warn{background:var(--warn);box-shadow:0 0 10px var(--warn)} .dot--mid{background:var(--col-mid)} .dot--bad{background:var(--bad)} .dot--live{background:var(--col-mid);box-shadow:0 0 12px var(--col-mid);animation:pulse 1.8s ease-in-out infinite}
 .score{display:inline-flex;align-items:center;font-variant-numeric:tabular-nums;font-weight:600;font-size:var(--step--2);padding:2px 9px;border-radius:999px}
 .s-hi{color:var(--good);background:rgba(157,255,214,.1)} .s-mid{color:var(--warn);background:rgba(252,211,138,.1)} .s-lo{color:var(--bad);background:rgba(255,143,163,.1)}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
@@ -156,8 +157,16 @@ main:focus{outline:none}
 .tile{display:block;text-align:left;padding:18px;border-radius:16px;text-decoration:none;color:var(--ink);cursor:pointer;transition:transform .35s var(--ease),border-color .35s,box-shadow .35s}
 .tile:hover{transform:translateY(-2px);border-color:rgba(53,200,240,.3);box-shadow:0 18px 50px rgba(0,0,0,.5),0 0 26px rgba(53,200,240,.13)}
 .tile__n{font:200 2.5rem/1 var(--font-d);font-variant-numeric:tabular-nums}
+.tile--hot{border-color:rgba(157,255,214,.32)}
 .tile--hot .tile__n{color:#fff;text-shadow:0 0 24px rgba(53,200,240,.7)}
+.tile:not(.tile--hot) .tile__n{color:var(--ink-faint)}
 .tile__l{color:var(--ink-dim);font-size:var(--step--1);margin-top:8px}
+.tile--hot .tile__l::after{content:" →";color:var(--col-accent)}
+.sk{height:12px;border-radius:6px;margin:12px 0;background:linear-gradient(90deg,rgba(200,244,255,.05) 30%,rgba(200,244,255,.13) 50%,rgba(200,244,255,.05) 70%);background-size:300% 100%;animation:shimmer 1.8s ease-in-out infinite}
+.sk--t{height:22px;width:38%;margin-bottom:20px}
+.saving{opacity:.7;transition:opacity .2s}
+.net{position:fixed;z-index:55;left:50%;top:14px;transform:translateX(-50%);padding:9px 18px;border-radius:999px;font-size:var(--step--1);border-color:rgba(252,211,138,.4);display:flex;gap:9px;align-items:center;max-width:calc(100% - 32px)}
+.net[hidden]{display:none}
 .banner{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:14px 18px;border-radius:16px;border:1px solid rgba(53,200,240,.3);background:linear-gradient(90deg,rgba(9,44,66,.86),rgba(3,11,20,.82))}
 .banner--warn{border-color:rgba(252,211,138,.35);background:linear-gradient(90deg,rgba(54,40,14,.86),rgba(3,11,20,.82))}
 .banner__body{flex:1 1 280px;min-width:0}
@@ -279,9 +288,10 @@ main:focus{outline:none}
 @keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
 @keyframes spin{to{transform:rotate(360deg)}}
+@keyframes shimmer{from{background-position:100% 0}to{background-position:0 0}}
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
-  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+  *,*::before,*::after{animation-duration:.001ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
 }
 
 /* ===== Narrow screens: the sidebar becomes a top bar ===== */
@@ -292,14 +302,16 @@ main:focus{outline:none}
   .rv-list{position:static;flex-direction:row;overflow-x:auto;padding-bottom:4px}
   .rv-item{min-width:230px}
   .set-layout{grid-template-columns:minmax(0,1fr)}
-  .subnav{position:static;flex-direction:row;overflow-x:auto}
+  .subnav{position:static;flex-direction:row;overflow-x:auto;scrollbar-width:none}
+  .subnav a{flex:none;white-space:nowrap}
 }
 @media (max-width:900px){
   .app{grid-template-columns:minmax(0,1fr)}
   .side{position:sticky;z-index:5;height:auto;flex-direction:row;align-items:center;gap:10px;padding:10px 16px;border-right:0;border-bottom:1px solid var(--hairline)}
   .brand__sub,.side__foot{display:none}
   .brand{padding:0}
-  .nav{flex-direction:row;overflow-x:auto;scrollbar-width:none;flex:1;min-width:0}
+  .nav{flex-direction:row;overflow-x:auto;scrollbar-width:none;flex:1;min-width:0;padding:5px 0;
+    -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)} /* fade: more tabs to scroll to */
   .nav::-webkit-scrollbar{display:none}
   .nav a{padding:8px 11px;flex:none}
   .nav a span.lbl{display:none}
@@ -308,15 +320,35 @@ main:focus{outline:none}
   .nav a:not([aria-current=page]) .badge{position:absolute;top:1px;right:0;min-width:17px;height:17px;padding:0 4px;font-size:.62rem}
   .main-col{padding:20px 16px 90px}
   .drawer{padding:20px 16px 0}
+  .seg{flex-wrap:nowrap;max-width:100%;overflow-x:auto;scrollbar-width:none} /* one swipeable row, never a wrapped blob */
+  .seg::-webkit-scrollbar{display:none}
+  .seg button{flex:none;white-space:nowrap}
 }
 @media (max-width:560px){
   .tiles{gap:10px} .tile{padding:14px} .tile__n{font-size:2rem}
   .ans{grid-template-columns:22px minmax(0,1fr) auto}
   .ans .ans__l{grid-column:2/4} .ans .ans__v{grid-column:2/3}
   .bar{grid-template-columns:90px 1fr 52px}
-  .acts{border-radius:20px;position:static}
+  .brand__name{display:none}
+  .main-col{padding-top:16px}
+  .top{margin-bottom:16px;gap:14px}
+  .title{font-size:1.65rem}
+  .hair{margin-top:8px}
+  /* one scrollable row that stays in reach: Approve first, the rest a swipe away */
+  .acts{bottom:calc(10px + env(safe-area-inset-bottom));flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:8px}
+  .acts::-webkit-scrollbar{display:none}
+  .acts>*{flex:none}
+  .acts .grow{display:none}
   .set__head{flex-direction:column;gap:6px} .set__now{text-align:left;max-width:none}
   .table .hide-s{display:none}
+}
+/* Fingers: every target at least 44px tall on touch screens and phones */
+@media (pointer:coarse),(max-width:560px){
+  .btn,.btn--sm,.chip-t,.seg button,.opt,.file,.subnav a,.nav a{min-height:44px}
+  .btn--sm{padding:8px 15px}
+  .tag button{width:32px;height:32px}
+  .switch{width:54px;height:32px} .switch span{width:24px;height:24px} .switch[aria-checked=true] span{left:25px}
+  .check input{width:22px;height:22px}
 }
 </style>
 </head>
@@ -343,9 +375,10 @@ main:focus{outline:none}
         <button class="btn btn--solid btn--sm" type="submit">Start</button>
       </form>
     </header>
-    <main id="main" tabindex="-1"></main>
+    <main id="main" tabindex="-1" aria-busy="true"><section class="panel pad"><div class="sk sk--t"></div><div class="sk"></div><div class="sk" style="width:72%"></div></section></main>
   </div>
 </div>
+<div class="net panel" id="net" role="status" hidden><span class="dot dot--warn"></span><span id="netT"></span></div>
 <div class="dscrim" id="dscrim"></div>
 <aside class="drawer panel" id="drawer" role="dialog" aria-modal="true" aria-labelledby="dTitle" tabindex="-1"></aside>
 <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle"><div class="modal__box panel" id="modalBox"></div></div>
@@ -369,6 +402,13 @@ const until = t => { const m = Math.round((ms(t) - Date.now()) / 60000); return 
 const dur = d => { const s = Math.max(0, Math.round(d / 1000)); return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min` }
 const clock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`
+const SMOOTH = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+// One status chip everywhere: the colour says whose move it is (amber: yours, cyan: mine, green: sent, grey: closed).
+const DOTS = { 'Needs you': 'warn', Preparing: 'mid', Applied: 'on', Interview: 'on', Offer: 'on', Closed: '' }
+const statusChip = j => `<span class="pill"><span class="dot ${DOTS[j.column] ? 'dot--' + DOTS[j.column] : ''}"></span>${esc(j.status)}</span>`
+const skel = (n = 2) => `<div class="stack">${'<section class="panel pad"><div class="sk sk--t"></div><div class="sk"></div><div class="sk" style="width:84%"></div><div class="sk" style="width:58%"></div></section>'.repeat(n)}</div>`
+// Whatever sits under a dialog cannot be reached by Tab or a screen reader while it is open.
+const inertUnder = () => { const m = $('#modal').classList.contains('on'); $('.app').inert = m || !!openId; $('#drawer').inert = m }
 const ICON = {
   overview: '<path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z"/>',
   review: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="m8.5 12.2 2.4 2.4 4.6-5.2"/>',
@@ -389,7 +429,7 @@ const VIEWS = {
   insights: { title: 'Insights', kicker: 'Where applications go' },
   health: { title: 'Health', kicker: 'This computer' },
 }
-let S = null, L = null, view = 'overview', param = '', openId = null, SET = {}, FORMS = [], PROFILE = null, LOGINS = null, REVIEW = null
+let S = null, L = null, view = 'overview', param = '', openId = null, SET = {}, FORMS = [], PROFILE = null, LOGINS = null, REVIEW = null, offline = '' // offline: why the last refresh failed, shown in a bar
 
 // ---- Sign-in (phone: Telegram Mini App data in the URL fragment, traded for a session token) and the API ----
 let session = ''
@@ -425,15 +465,15 @@ async function openFile(url, name) {
 }
 
 // ---- Feedback: toast, confirm/ask modal ----
-function toast(t, bad = false) { const el = $('#toast'); el.textContent = t; el.classList.toggle('toast--bad', bad); el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), bad ? 5200 : 3400) }
+function toast(t, bad = false) { const el = $('#toast'); el.setAttribute('role', bad ? 'alert' : 'status'); el.textContent = t; el.classList.toggle('toast--bad', bad); el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), bad ? 5200 : 3400) }
 function ask({ title, body = '', ok = 'OK', danger = false, input = null }) {
   return new Promise(done => {
     const m = $('#modal'), box = $('#modalBox'), back = document.activeElement
     box.innerHTML = `<h3 id="mTitle">${esc(title)}</h3>${body ? `<div class="muted small">${body}</div>` : ''}
       ${input ? `<textarea class="input" id="mIn" rows="${input.rows || 3}" placeholder="${esc(input.placeholder || '')}" style="margin-top:14px">${esc(input.value || '')}</textarea>` : ''}
       <div class="row row--end" style="margin-top:20px"><button class="btn btn--ghost" data-m="no">Cancel</button><button class="btn ${danger ? 'btn--danger' : 'btn--solid'}" data-m="ok">${esc(ok)}</button></div>`
-    m.classList.add('on')
-    const close = v => { m.classList.remove('on'); m.onclick = null; document.removeEventListener('keydown', key, true); back?.focus?.(); done(v) }
+    m.classList.add('on'); inertUnder()
+    const close = v => { m.classList.remove('on'); inertUnder(); m.onclick = null; document.removeEventListener('keydown', key, true); back?.focus?.(); done(v) }
     const key = e => { if (e.key === 'Escape') { e.stopPropagation(); close(null) } }
     document.addEventListener('keydown', key, true)
     m.onclick = e => { const b = e.target.closest('[data-m]'); if (e.target === m) close(null); else if (b) close(b.dataset.m === 'ok' ? (input ? $('#mIn').value.trim() : true) : null) }
@@ -461,6 +501,8 @@ function shell() {
       <div class="row" style="margin-top:6px"><span class="dot ${S.practice ? 'dot--warn' : 'dot--on'}"></span><span class="small">${S.practice ? 'Practice mode: nothing is sent' : 'Live: approvals are sent'}</span></div>
     </div>
     ${L ? `<div class="row"><button class="btn btn--sm grow" data-tap="${on ? 'H:pause' : 'H:resume'}">${on ? 'Pause' : 'Resume'}</button><button class="btn btn--sm grow" data-tap="d:run" ${L.searching || !L.discovery ? 'disabled' : ''}>${L.searching ? 'Searching…' : 'Search now'}</button></div>` : ''}`
+  if (shell.view !== view) { shell.view = view; $('#nav [aria-current=page]')?.scrollIntoView({ inline: 'center', block: 'nearest' }) } // phones: the current tab stays in sight
+  $('#net').hidden = !offline; $('#netT').textContent = offline
   $('#pageTitle').textContent = VIEWS[view].title
   $('#kicker').textContent = VIEWS[view].kicker
   document.title = `${n.total ? `(${n.total}) ` : ''}${VIEWS[view].title} · JobAgent`
@@ -516,14 +558,17 @@ function overview() {
     : !on ? 'I finish the current step, then wait. Links you send wait in line.' : 'Paste a job link above, or let auto-search find jobs.'
   const tile = (k, label, href, i) => `<a class="tile panel rise ${n[k] ? 'tile--hot' : ''}" style="--i:${i}" href="${href}"><div class="tile__n">${n[k] ?? 0}</div><div class="tile__l">${label}</div></a>`
   const cards = (L?.cards ?? [])
+  // The one thing to do next, as the brightest button on the page; Search now steps back when something waits for you.
+  const nx = [['reviews', '#/review', 'Review', 'application'], ['forms', '#/questions', 'Answer', 'question form'], ['kits', '#/jobs/kit', 'Apply to', 'job yourself', 'jobs yourself'], ['other', '#/jobs/needs', 'Check', 'stuck job']].find(([k]) => n[k])
   return `<div class="stack">
     ${banners()}
     <section class="panel hero rise" aria-label="Now">
       <div class="grow"><div class="kicker">Now</div><div class="hero__now">${esc(now)}</div><div class="hero__meta">${meta}</div></div>
       ${L ? `<div class="row">
-        <button class="btn btn--solid" data-tap="d:run" ${L.searching || !L.discovery || !L.onboarded ? 'disabled' : ''} title="${L.discovery ? '' : 'Turn on Auto-search in Settings'}">${L.searching ? 'Searching…' : 'Search now'}</button>
+        ${nx ? `<a class="btn btn--solid" href="${nx[1]}">${nx[2]} ${plural(n[nx[0]], nx[3], nx[4])} →</a>` : ''}
+        <button class="btn ${nx ? '' : 'btn--solid'}" data-tap="d:run" ${L.searching || !L.discovery || !L.onboarded ? 'disabled' : ''} title="${L.discovery ? '' : 'Turn on Auto-search in Settings'}">${L.searching ? 'Searching…' : 'Search now'}</button>
         <button class="btn" data-tap="${on ? 'H:pause' : 'H:resume'}">${on ? 'Pause' : 'Resume'}</button>
-        <button class="btn btn--danger" data-do="stop" data-confirm="Stop everything now? I stop what I am doing and pause. Nothing is sent.">Stop everything</button>
+        <button class="btn btn--ghost btn--danger" data-do="stop" data-confirm="Stop everything now? I stop what I am doing and pause. Nothing is sent.">Stop everything</button>
       </div>` : ''}
     </section>
     <div class="tiles">${tile('reviews', 'Applications to review', '#/review', 0)}${tile('kits', 'To apply yourself', '#/jobs/kit', 1)}${tile('forms', 'Question forms', '#/questions', 2)}${tile('other', 'Stuck jobs', '#/jobs/needs', 3)}</div>
@@ -644,7 +689,7 @@ function jobsBody() {
       ${by[c].length ? by[c].slice(0, 80).map(j => `<button class="job well" data-job="${esc(j.id)}"><div class="co">${esc(j.company || 'Unknown company')}</div><div class="ro">${esc(j.role || j.id)}</div><div class="meta"><span>${esc(j.status)}</span>${scoreTag(j.score)}</div></button>`).join('') : '<div class="faint">Nothing here.</div>'}</section>`).join('')}</div>`
   }
   return `<section class="panel rise" style="overflow:hidden"><table class="table"><thead><tr><th>Job</th><th>Status</th><th>Match</th><th class="hide-s">Where</th><th class="hide-s">Updated</th></tr></thead><tbody>
-    ${list.slice(0, 400).map(j => `<tr data-job="${esc(j.id)}" tabindex="0"><td><div class="co">${esc(j.company || 'Unknown company')}</div><div class="faint">${esc(j.role || j.id)}</div></td><td class="small">${esc(j.status)}</td><td>${scoreTag(j.score)}</td><td class="small muted hide-s">${esc(j.location || '')}</td><td class="faint hide-s">${esc(ago(j.updated_at))}</td></tr>`).join('')}
+    ${list.slice(0, 400).map(j => `<tr data-job="${esc(j.id)}" tabindex="0"><td><div class="co">${esc(j.company || 'Unknown company')}</div><div class="faint">${esc(j.role || j.id)}</div></td><td>${statusChip(j)}</td><td>${scoreTag(j.score)}</td><td class="small muted hide-s">${esc(j.location || '')}</td><td class="faint hide-s">${esc(ago(j.updated_at))}</td></tr>`).join('')}
   </tbody></table></section>`
 }
 function jobsView() {
@@ -688,11 +733,11 @@ async function openJob(id) {
     <div class="sec"><h4>History</h4>${j.history.slice().reverse().map(h => `<div class="ans" style="grid-template-columns:90px 1fr"><span class="faint">${esc(ago(h.at))}</span><span class="small">${esc(h.status)}${h.detail ? ` <span class="muted">· ${esc(h.detail)}</span>` : ''}</span></div>`).join('')}</div>
     <div class="acts panel">${j.review ? `<a class="btn btn--solid" href="#/review/${encodeURIComponent(j.id)}">👀 Open the review</a>` : ''}${j.url ? `<a class="btn" href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">🔗 Posting</a>` : ''}<span class="grow"></span><button class="btn btn--ghost" id="dClose2">Close</button></div>`
   d.kit = kit
-  d.classList.add('on'); $('#dscrim').classList.add('on'); d.focus(); d.scrollTop = 0
+  d.classList.add('on'); $('#dscrim').classList.add('on'); inertUnder(); d.focus(); d.scrollTop = 0
   d.back = back
   loadImages(d)
 }
-function closeJob() { if (!openId) return; openId = null; $('#drawer').classList.remove('on'); $('#dscrim').classList.remove('on'); $('#drawer').back?.focus?.() }
+function closeJob() { if (!openId) return; openId = null; $('#drawer').classList.remove('on'); $('#dscrim').classList.remove('on'); inertUnder(); $('#drawer').back?.focus?.() }
 
 // ---- Questions ----
 async function questionsView() {
@@ -841,6 +886,7 @@ async function saveSetting(id, value) {
     const x = await api('/api/view/settings'); SET = Object.fromEntries(x.cats.flatMap(c => c.items.map(i => [i.id, i]))); SET._x = x
     const row = $(`#row-${id}`); if (row) row.outerHTML = setRow(SET[id])
   } catch {}
+  $(`#row-${id}`)?.classList.remove('saving')
   refresh(true)
 }
 
@@ -875,16 +921,18 @@ let renderSeq = 0
 async function render(fresh) {
   const seq = ++renderSeq, main = $('#main')
   shell()
-  if (fresh) { main.classList.remove('fresh'); if (['questions', 'profile', 'settings'].includes(view) || (view === 'review' && queue().length)) main.innerHTML = '<p class="faint" style="padding:20px">Loading…</p>' }
+  if (fresh) { main.classList.remove('fresh'); if (['questions', 'profile', 'settings'].includes(view) || (view === 'review' && queue().length)) { main.innerHTML = skel(view === 'questions' ? 1 : 2); main.setAttribute('aria-busy', 'true') } }
   const html = await RENDER[view](fresh)
   if (seq !== renderSeq) return // a newer render started meanwhile
   if (fresh) { void main.offsetWidth; main.classList.add('fresh') } else main.classList.remove('fresh')
-  main.innerHTML = html
+  main.innerHTML = html; main.removeAttribute('aria-busy')
   loadImages(main)
   if (fresh && view === 'settings' && param) $(`#set-${param}`)?.scrollIntoView({ block: 'start' })
+  if (fresh && view === 'settings' && param) $(`.subnav [data-anchor="${CSS.escape(param)}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
 }
 function route() {
   const [v, p] = location.hash.replace(/^#\/?/, '').split('/')
+  if (!S) return // nothing loaded yet: refresh() routes once it is
   const next = VIEWS[v] ? v : 'overview', changed = next !== view
   view = next; param = decodeURIComponent(p || '')
   if (changed) { scrollTo(0, 0); window.dispatchEvent(new CustomEvent('jobagent:view', { detail: view })) }
@@ -892,7 +940,13 @@ function route() {
   render(true)
 }
 async function refresh(after) {
-  try { S = await api('/api/state'); L = S.live } catch (e) { if (!S) $('#main').innerHTML = `<section class="panel pad"><p>${esc(e.message)}</p></section>`; return }
+  const had = !!S
+  try { S = await api('/api/state'); L = S.live; offline = '' } catch (e) {
+    if (!S) { $('#main').removeAttribute('aria-busy'); $('#main').innerHTML = `<section class="panel pad"><div class="empty"><b>Can't load your dashboard</b>${esc(e.message)}<div style="margin-top:16px"><button class="btn btn--solid" data-retry>Try again</button></div></div></section>` }
+    else { offline = e instanceof TypeError ? "Can't reach JobAgent. Is it still running? Trying again…" : e.message; shell() } // keep the last view, say so, keep polling
+    return
+  }
+  if (!had) return route() // first data in (at load, or after "Try again"): draw the view the link asked for
   shell()
   const typing = document.activeElement?.matches?.('input,textarea,select') && $('#main').contains(document.activeElement)
   if ($('#modal').classList.contains('on')) return
@@ -919,6 +973,7 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('button, a, [data-job], [data-rv]')
   if (!t) return
   if (t.id === 'dClose' || t.id === 'dClose2') return closeJob()
+  if ('retry' in t.dataset) return busy(t, () => refresh())
   if (t.dataset.tap) {
     if (t.dataset.confirm && !(await ask({ title: t.dataset.title || t.textContent.trim().replace(/^[^\w]+/, ''), body: t.dataset.confirm, ok: t.dataset.ok || 'Yes', danger: /btn--danger/.test(t.className) || /^P:yes|^r:nx|^a:dd/.test(t.dataset.tap) }))) return
     const next = t.dataset.next
@@ -933,8 +988,8 @@ document.addEventListener('click', async e => {
     const d = t.dataset.nav, id = t.dataset.id || openId
     if (d.startsWith('r:rv') && id) { closeJob(); location.hash = `#/review/${encodeURIComponent(id)}` }
     else if (d === 'F:list') { closeJob(); location.hash = '#/questions' }
-    else if (d.startsWith('j:kit')) { if (!openId && id) await openJob(id); $('#kit')?.scrollIntoView({ behavior: 'smooth' }) }
-    else if (d.startsWith('j:rc')) { if (!openId && id) await openJob(id); $('#receipt')?.scrollIntoView({ behavior: 'smooth' }) }
+    else if (d.startsWith('j:kit')) { if (!openId && id) await openJob(id); $('#kit')?.scrollIntoView({ behavior: SMOOTH }) }
+    else if (d.startsWith('j:rc')) { if (!openId && id) await openJob(id); $('#receipt')?.scrollIntoView({ behavior: SMOOTH }) }
     return
   }
   if (t.dataset.do) {
@@ -987,6 +1042,12 @@ document.addEventListener('click', async e => {
   if (t.dataset.set) {
     const it = SET[t.dataset.set]; if (!it) return
     const d = t.dataset
+    // Show the tap at once; saveSetting redraws the row from the saved value (so a refused change snaps back).
+    if (t.getAttribute('role') === 'switch') t.setAttribute('aria-checked', !it.value)
+    else if (t.getAttribute('role') === 'radio') $$('[role=radio]', t.parentElement).forEach(b => b.setAttribute('aria-checked', b === t))
+    else if (d.multi !== undefined) t.setAttribute('aria-pressed', t.getAttribute('aria-pressed') !== 'true')
+    else if (d.preset !== undefined || 'null' in d) $$('.chip-t', t.parentElement).forEach(b => b.setAttribute('aria-pressed', b === t))
+    $(`#row-${it.id}`)?.classList.add('saving')
     if ('bool' in d) return saveSetting(it.id, !it.value)
     if (d.opt !== undefined) return saveSetting(it.id, it.opts[+d.opt][0])
     if (d.multi !== undefined) { const o = it.opts[+d.multi][0], have = it.value || []; return saveSetting(it.id, have.includes(o) ? have.filter(x => x !== o) : [...have, o]) }
@@ -995,7 +1056,7 @@ document.addEventListener('click', async e => {
     if (d.rm !== undefined) return saveSetting(it.id, (it.value || []).filter((_, i) => i !== +d.rm))
     if (d.idea !== undefined) return saveSetting(it.id, [...(it.value || []), SET._x.ideas[+d.idea]])
   }
-  if (t.dataset.anchor && view === 'settings') { e.preventDefault(); history.replaceState(null, '', `#/settings/${t.dataset.anchor}`); $(`#set-${t.dataset.anchor}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return }
+  if (t.dataset.anchor && view === 'settings') { e.preventDefault(); history.replaceState(null, '', `#/settings/${t.dataset.anchor}`); $(`#set-${t.dataset.anchor}`)?.scrollIntoView({ behavior: SMOOTH, block: 'start' }); return }
 })
 document.addEventListener('change', e => {
   const t = e.target
@@ -1044,7 +1105,7 @@ document.addEventListener('submit', e => {
 })
 $('#dscrim').onclick = closeJob
 window.addEventListener('hashchange', route)
-signIn().then(async () => { await refresh(); route(); poll() }, e => { $('#main').innerHTML = `<section class="panel pad"><p>${esc(e.message)}</p></section>` })
+signIn().then(async () => { await refresh(); poll() }, e => { $('#main').removeAttribute('aria-busy'); $('#main').innerHTML = `<section class="panel pad"><div class="empty"><b>Can't sign in</b>${esc(e.message)}</div></section>` })
 </script>
 
 <!-- ===== Background: aurora veil (three r0.143, served from this computer). If it fails, the page works without it. ===== -->
@@ -1057,7 +1118,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 
 // ---- Fixed parameters (see app/web/SPEC.md) ----
-const SEED = 0x9E3779B9, FOV = 48, BLOOM = [0.6, 0.55, 0.0], BASE = 0.55, SPIN = 0.02, APPEAR_MS = 1600, TRAVEL_S = 1.9
+const SEED = 0x9E3779B9, FOV = 48, BLOOM = [0.6, 0.55, 0.0], BASE = 0.55, SPIN = 0.02, APPEAR_MS = 1600, TRAVEL_S = 1.9, IDLE_FRAME = 1 / 31
 const POSES = { // kinetic: every section has its own camera; switching travels between them
   overview:  { p: [0.0, 0.0, 6.2],  t: [0.7, 0.5, -2.0], ry: 0.00, dim: 0.62 },
   review:    { p: [1.5, -0.6, 5.0], t: [1.9, 0.3, -2.0], ry: 0.30, dim: 0.36 },
@@ -1234,7 +1295,10 @@ try {
   function frame(){
     requestAnimationFrame(frame)
     if (document.hidden) return
-    const now = performance.now() / 1000, dt = Math.min(0.05, now - lastT) // clamp the tab-refocus jump
+    const now = performance.now() / 1000
+    // Idle: light this slow needs only 30 fps, which halves the GPU and glass-blur work; full rate while travelling or stirred.
+    if (!from && energy < 0.03 && now - lastT < IDLE_FRAME) return
+    const dt = Math.min(0.05, now - lastT) // clamp the tab-refocus jump
     lastT = now
     const alpha = clamp((performance.now() - appearStart - 300) / APPEAR_MS, 0, 1)
     energyTarget *= 0.93; energy += (energyTarget - energy) * 0.12

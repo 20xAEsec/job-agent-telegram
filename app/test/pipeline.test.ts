@@ -18,7 +18,7 @@ function analysis(over: Record<string, unknown> = {}) {
 }
 
 // A fake jobagent CLI with just enough of the status machine; `llm` answers come from `answers`.
-function world(o: { an?: Record<string, unknown>; ats?: string; plan?: any; llm?: (name: string) => LLM.CallResult | undefined; status?: string } = {}) {
+function world(o: { an?: Record<string, unknown>; ats?: string; plan?: any; llm?: (name: string) => LLM.CallResult | undefined; status?: string; history?: { status: string; detail: string }[]; fills?: any[]; inspect?: any; reviews?: (Error | null)[]; jobNew?: any; resolve?: any } = {}) {
   rmSync(jobDir(ID), { recursive: true, force: true })
   const w: World = { calls: [], status: o.status ?? 'NEW', asked: [], reviewed: [], told: [] }
   const j = jobDir(ID)
@@ -31,17 +31,17 @@ function world(o: { an?: Record<string, unknown>; ats?: string; plan?: any; llm?
   const run = async (args: string[]) => {
     w.calls.push(args)
     const [c, s] = args
-    if (c === 'job' && s === 'new') { const dup = made; made = true; mkdirSync(j, { recursive: true }); return { ok: true, job_id: ID, duplicate: dup } }
-    if (c === 'job' && s === 'get') return { ok: true, status: w.status, files: [], company: 'Acme', role: 'Data Analyst', url: 'https://x' }
+    if (c === 'job' && s === 'new') { if (o.jobNew) return o.jobNew; const dup = made; made = true; mkdirSync(j, { recursive: true }); return { ok: true, job_id: ID, duplicate: dup } }
+    if (c === 'job' && s === 'get') return { ok: true, status: w.status, files: [], company: 'Acme', role: 'Data Analyst', url: 'https://x', history: o.history ?? [] }
     if (c === 'job' && s === 'set-status') { w.status = args[3]; return { ok: true } }
-    if (c === 'resolve') return { ok: true, resolved: false }
+    if (c === 'resolve') return o.resolve ?? { ok: true, resolved: false }
     if (c === 'fetch') { if (w.status === 'NEW') w.status = 'FETCHED'; return { ok: true, ats: o.ats ?? 'greenhouse' } }
-    if (c === 'inspect') return { ok: true }
+    if (c === 'inspect') return (Array.isArray(o.inspect) ? o.inspect.shift() : o.inspect) ?? { ok: true }
     if (c === 'resume' && s === 'bank') return { ok: true, status: 'ok' }
     if (c === 'tailor') { writeFileSync(join(j, 'resume.pdf'), 'pdf'); return { ok: true, keywords: { missing_you_have: [] } } }
     if (c === 'cover-letter') { writeFileSync(join(j, 'cover_letter.pdf'), 'pdf'); return { ok: true } }
     if (c === 'plan') return o.plan ?? { ok: true }
-    if (c === 'fill') { if (!args.includes('--dry-run')) throw new Error('fill without --dry-run'); w.status = 'FILLED_DRY'; return { ok: true } }
+    if (c === 'fill') { if (!args.includes('--dry-run')) throw new Error('fill without --dry-run'); const r = (o.fills ?? []).shift(); if (r) return r; w.status = 'FILLED_DRY'; return { ok: true } }
     if (c === 'review') return { ok: true }
     throw new Error(`unexpected command ${args.join(' ')}`)
   }
@@ -54,7 +54,7 @@ function world(o: { an?: Record<string, unknown>; ats?: string; plan?: any; llm?
   }
   const pipe = createPipeline({
     run, llm, settings: () => structuredClone(DEFAULT_SETTINGS),
-    progress: () => {}, ask: async a => { w.asked.push(a) }, review: async id => { w.reviewed.push(id); w.status = 'AWAITING_APPROVAL' },
+    progress: () => {}, ask: async a => { w.asked.push(a) }, review: async id => { const e = (o.reviews ?? []).shift(); if (e) throw e; w.reviewed.push(id); w.status = 'AWAITING_APPROVAL' },
     tell: async (k, _id, text, x) => { w.told.push(`${k}:${text}${x?.subject ? ` ${x.subject}|${x.body}` : ''}`) }, formExists: () => false,
     live: { doing: () => {}, pid: () => {}, cancelled: () => false },
   })
@@ -75,6 +75,12 @@ describe('job pipeline', () => {
     expect(ran(w, 'submit')).toBe(false)
   })
 
+  test('a link that will not open says who it came from', async () => {
+    const { pipe } = world({ jobNew: { ok: false, code: 'bad_url' } })
+    expect(await pipe.job(task({ url: 'undefined', source: 'discovery' }))).toMatchObject({ kind: 'error', text: "I couldn't open one of the jobs I found." })
+    expect(await pipe.job(task({ url: 'undefined' }))).toMatchObject({ kind: 'error', text: "That link doesn't look like a job posting." })
+  })
+
   test('a weak match is skipped with the plain-words reason, and nothing is tailored', async () => {
     const { w, pipe } = world({ an: { match: { score: 40, dealbreakers: [] } } })
     await pipe.job(task({ url: 'https://job-boards.greenhouse.io/acme/jobs/1' }))
@@ -89,8 +95,23 @@ describe('job pipeline', () => {
     await pipe.job(task({ url: 'https://job-boards.greenhouse.io/acme/jobs/1' }))
     expect(w.status).toBe('NEEDS_ANSWERS')
     expect(w.asked).toHaveLength(1)
-    expect(ran(w, 'tailor')).toBe(false)
+    const tailored = () => w.calls.filter(c => c[0] === 'llm' && /^tailor_(ats|edit)$/.test(c[1])).length
+    expect(tailored()).toBe(1) // already done while the user answers
     await pipe.job(task({ mode: 'continue' }, ID))
+    expect(tailored()).toBe(1)
+    expect(w.reviewed).toEqual([ID])
+  })
+
+  test('a usage limit while tailoring behind the questions ends quietly; the answers pick it up', async () => {
+    let limited = true
+    const q = { qid: 'q1', fid: 'question_102', text: 'Sponsorship?', kind: 'text', sensitive: true, save_key: 'sponsorship_required' }
+    const { w, pipe } = world({ an: { questions: [q] }, llm: n => n === 'tailor_ats' && limited ? { ok: false, kind: 'limit', resets_at: 123, error: 'usage limit' } : undefined })
+    expect((await pipe.job(task({ url: 'https://job-boards.greenhouse.io/acme/jobs/1' }))).kind).toBe('done')
+    expect(w.status).toBe('NEEDS_ANSWERS')
+    expect(ran(w, 'tailor')).toBe(false)
+    limited = false
+    await pipe.job(task({ mode: 'continue' }, ID))
+    expect(ran(w, 'tailor')).toBe(true)
     expect(w.reviewed).toEqual([ID])
   })
 
@@ -122,6 +143,86 @@ describe('job pipeline', () => {
     expect(w.status).toBe('NEEDS_ANSWERS')
     expect((w.asked[0] as any).questions).toEqual([q])
     expect(ran(w, 'fill')).toBe(false)
+  })
+
+  test('required boxes still empty after filling become questions; once answered, it is filled again', async () => {
+    const q = { qid: 'q1', fid: 'surprise', text: 'Years of SQL', kind: 'text', sensitive: false, save_key: 'years_of_sql' }
+    const { w, pipe } = world({ status: 'READY', fills: [{ ok: false, code: 'needs_answers', fids: ['surprise'], questions: [q] }] })
+    await pipe.job(task({}, ID))
+    expect(w.status).toBe('NEEDS_ANSWERS')
+    expect((w.asked[0] as any).questions).toEqual([q])
+    expect(w.reviewed).toEqual([])
+    await pipe.job(task({ mode: 'continue' }, ID)) // what the app starts after saving the answer
+    expect(w.calls.filter(c => c[0] === 'fill')).toHaveLength(2)
+    expect(w.reviewed).toEqual([ID])
+  })
+
+  test('continuing a stopped "Apply anyway" job does not skip it again', async () => {
+    const { w, pipe } = world({ status: 'SCORED', an: { match: { score: 40, dealbreakers: [] } }, history: [{ status: 'SCORED', detail: 'you chose Apply anyway' }] })
+    await pipe.job(task({ mode: 'retry' }, ID))
+    expect(w.reviewed).toEqual([ID])
+  })
+
+  test('a form that changed since it was read is read and planned again once, then filled', async () => {
+    const changed = { ok: false, code: 'plan_mismatch', errors: [], missing_on_page: [], unplanned_required: ['f9'], extra_on_page: [] }
+    const { w, pipe } = world({ status: 'READY', fills: [changed] })
+    await pipe.job(task({}, ID))
+    const order = w.calls.map(c => c[0] === 'llm' ? `llm:${c[1]}` : c[0])
+    expect(order.filter(s => s === 'fill')).toHaveLength(2)
+    expect(order.indexOf('inspect')).toBeGreaterThan(order.indexOf('fill'))
+    expect(order.lastIndexOf('plan')).toBeGreaterThan(order.indexOf('inspect'))
+    expect(w.reviewed).toEqual([ID])
+  })
+
+  test('a form that still disagrees after one re-read is handed to the user, with no second re-read', async () => {
+    const changed = { ok: false, code: 'plan_mismatch', errors: [], missing_on_page: [], unplanned_required: ['f9'], extra_on_page: [] }
+    const { w, pipe } = world({ status: 'READY', fills: [changed, changed] })
+    await pipe.job(task({}, ID))
+    expect(w.calls.filter(c => c[0] === 'inspect')).toHaveLength(1)
+    expect(w.status).toBe('NEEDS_HUMAN')
+  })
+
+  test('a value the page refused is not read again', async () => {
+    const refused = { ok: false, code: 'plan_mismatch', errors: [{ fid: 'f1' }], missing_on_page: [], unplanned_required: [], extra_on_page: [] }
+    const { w, pipe } = world({ status: 'READY', fills: [refused] })
+    await pipe.job(task({}, ID))
+    expect(ran(w, 'inspect')).toBe(false)
+    expect(w.status).toBe('NEEDS_HUMAN')
+  })
+
+  test('"Apply anyway" on a listing that duplicates another job gets its kit, not the same skip again', async () => {
+    const dup = { ok: true, resolved: false, duplicate_of: 'greenhouse-acme-2' }
+    const { w, pipe } = world({ status: 'SCORED', ats: 'generic', an: { supported: false }, resolve: dup })
+    await pipe.job(task({ mode: 'apply_anyway' }, ID))
+    expect(w.status).toBe('KIT_READY')
+    const auto = world({ status: 'SCORED', ats: 'generic', an: { supported: false }, resolve: dup })
+    await auto.pipe.job(task({}, ID)) // found by the app itself: still one job per opening
+    expect(auto.w.status).toBe('SKIPPED')
+  })
+
+  test('a form that could not be read once is read again before the job is scored', async () => {
+    const { w, pipe } = world({ inspect: [{ ok: false, code: 'inspect_failed' }, { ok: true }] })
+    await pipe.job(task({ url: 'https://job-boards.greenhouse.io/acme/jobs/1' }))
+    expect(w.calls.filter(c => c[0] === 'inspect')).toHaveLength(2)
+    expect(w.reviewed).toEqual([ID])
+  })
+
+  test('a review that went stale before it was shown is filled in again, not left half done', async () => {
+    const stale = new Error('review.json is stale (plan.json or an upload changed): re-run fill --dry-run and review build')
+    const { w, pipe } = world({ status: 'READY', reviews: [stale] })
+    expect((await pipe.job(task({}, ID))).kind).toBe('done')
+    expect(w.calls.filter(c => c[0] === 'fill')).toHaveLength(2)
+    expect(w.reviewed).toEqual([ID])
+    const other = world({ status: 'READY', reviews: [new Error('not paired yet')] })
+    await expect(other.pipe.job(task({}, ID))).rejects.toThrow('not paired yet') // anything else is a real error
+  })
+
+  test('a helper that fails on a new link says so in plain words, not a code', async () => {
+    const { pipe } = world({ jobNew: { ok: false, code: 'bad_output', error: 'the helper gave no answer' } })
+    const o = await pipe.job(task({ url: 'https://job-boards.greenhouse.io/acme/jobs/1' }))
+    expect(o.kind).toBe('error')
+    expect(o.text).not.toContain('bad_output')
+    expect(o.text).toContain('Try again')
   })
 
   test('gate: dealbreakers, blocklist, and a higher bar for other titles', () => {
@@ -210,6 +311,13 @@ describe('tool-less Claude calls', () => {
     const r = await LLM.call('analyze', ID, {}, { run: async () => ({ ok: true, file: input }), exec, model: 'sonnet', onUsage: u => used.push(u.five_hour ?? -1) })
     expect(r).toMatchObject({ ok: false, kind: 'limit', resets_at: 2_000_000 })
     expect(used).toEqual([1])
+  })
+
+  test('a refused answer is logged by kind of problem, without the values', () => {
+    const k = LLM.problemKinds(["skill 'Snowflake' is not on any of your resumes or confirmed skills", "skill \"O'Hare ops\" is not on any of your resumes or confirmed skills",
+      'bullet r1b2: number(s) 40, 2.5 are not in its source'])
+    expect(k).toBe('2x skill … is not on any of your resumes or confirmed skills; bullet r#b#: number(s) #, # are not in its source')
+    expect(k).not.toContain('Snowflake')
   })
 
   test('every call has a prompt and a schema', () => {

@@ -33,6 +33,35 @@ def test_where_reads_the_posting():
     assert e.user_countries({"country": "", "locations": ["San Diego, CA", "Remote"]}) == US
 
 
+SD = {"locations": ["San Diego, CA", "Remote"]}
+
+
+@pytest.mark.parametrize("text,out", [
+    ("This role is open to candidates residing in the following states: AZ, CO, FL, GA, TX.", "no"),
+    ("We can currently hire in these states:\n- Arizona\n- Colorado\n- New York\nWhat you'll do", "no"),
+    ("Remote, only in these states: CA, OR, WA", "ok"),
+    ("Remote in all states except CA and NY.", "ok"),  # exclusion wording: left to the quick sort
+    ("We only hire in the United States, with offices in Austin, TX and Seattle, WA.", "ok"),
+    ("Remote only in certain eastern states.", "ok"),  # no list: left to the quick sort
+])
+def test_states_list(text, out):
+    v, why = e.states(text, SD)
+    assert v == out and (out == "ok" or why == "Only hires in certain US states, not California")
+
+
+def test_states_rule_needs_the_users_state():
+    assert e.us_states(SD) == {"CA"} and e.us_states({"locations": ["Toronto, ON", "Remote US"]}) == set()
+    assert e.states("Open only to these states: AZ, TX", {"locations": ["Remote"]})[0] == "unknown"
+    assert e.check({"location": "Remote - US", "title": "Analyst"}, "Open only to residents of the following states: AZ, TX, FL", SD, US)[0] == "where"
+
+
+def test_excerpt_keeps_location_lines():
+    body = "\n".join(["You have 5+ years of SQL experience and strong skills in Python. " * 3] * 6
+                     + ["This is a hybrid role: 3 days a week in our San Francisco office."])
+    ex = e.excerpt(body)
+    assert len(ex) <= 800 and ex.startswith("This is a hybrid role") and "SQL" in ex
+
+
 @pytest.mark.parametrize("text,cur,top", [
     ("Pay range: $180,000 - $240,000 USD", "USD", 240_000),
     ("$150k – $210k plus equity", "USD", 210_000),
@@ -109,7 +138,7 @@ def test_bench_counts_without_writing_or_printing_postings(tmp_path, monkeypatch
 
 def test_screen_accept(tmp_path):
     d = tmp_path
-    (d / "settings.json").write_text(json.dumps({"apply": {"min_match_score": 60}}))
+    (d / "settings.json").write_text(json.dumps({"apply": {"min_match_score": 60}, "filters": {"locations": ["San Diego, CA"], "remote": "remote_only"}}))
     cands = [{"job_id": i, "title": t, "company": "Co", "url": f"https://x/{i}", "excerpt": "Must know SQL."} for i, t in (("j1", "Analyst"), ("j2", "Sales"), ("j3", "Data"))]
     (d / "run").mkdir()
     (d / "run" / "poll.json").write_text(json.dumps({"candidates": cands}))
@@ -117,6 +146,7 @@ def test_screen_accept(tmp_path):
     (d / "feedback.jsonl").write_text(json.dumps({"job_id": "x", "decision": "skip_reason", "reason": "kind of work"}) + "\n")
     inp = json.loads(Path(llm.build_input(d, "screen", None, ids)["file"]).read_text("utf-8"))
     assert "<untrusted_content" in inp["jobs"] and "Must know SQL" in inp["jobs"]
+    assert inp["user"]["locations"] == ["San Diego, CA"] and inp["user"]["remote"] == "remote_only"
     assert inp["feedback"]["skip_reasons"] == {"kind of work": 1}  # v3 P2
     with pytest.raises(Exception):
         llm.build_input(d, "screen", None, {"ids": ["nope"]})

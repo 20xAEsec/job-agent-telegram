@@ -16,7 +16,7 @@ const STAGE_TEXT: Record<Stage, [running: string, done: string, todo: string]> =
   review: ['Ready for your review', 'Ready for your review', 'Your review'],
 }
 
-export type Final = { emoji: string; text: string; buttons?: Btn[] }
+export type Final = { emoji: string; text: string; buttons?: Btn[]; why?: Btn[] } // why: the skip reasons, three per row
 export type JobLine = { job_id: string; title: string; url?: string; stage?: Stage; stage_at?: number; details: Partial<Record<Stage, string>>; final?: Final }
 export type Card = {
   key: string; mode: 'job' | 'multi' | 'plain'; icon: string; title: string; msg?: number; reply_to?: number
@@ -56,8 +56,10 @@ function stepper(j: JobLine, running: boolean): string[] {
   })
 }
 
-const jobLine = (j: JobLine, running: boolean) => {
+// `doing`: the live action, shown on the job it belongs to instead of on a separate line below the list.
+const jobLine = (j: JobLine, running: boolean, doing?: string | null) => {
   if (j.final) return `${j.final.emoji} <b>${esc(short(j.title, 48))}</b>\n     ${note(esc(short(j.final.text, 90)))}`
+  if (running && doing) return `⏳ <b>${esc(short(j.title, 48))}</b>\n     ${note(esc(short(doing, 90)))}`
   const at = j.stage ? STAGE_TEXT[j.stage][0] : running ? 'Starting' : 'Waiting in line'
   return `${running ? '⏳' : '▫️'} <b>${esc(short(j.title, 48))}</b>\n     ${note(at + (j.stage && j.details[j.stage] ? ` · ${esc(j.details[j.stage]!)}` : ''))}`
 }
@@ -69,10 +71,12 @@ export function renderCard(c: Card, now = Date.now()): Page {
   const running = c.state === 'running'
   if (c.state === 'queued') lines.push(`🕒 Waiting in line${c.position && c.position > 1 ? ` (#${c.position})` : ''}. ${note("I'll start as soon as I'm free.")}`)
   if (c.state === 'paused') lines.push(`⏸ Waiting: JobAgent is paused.`)
+  if (c.note) lines.push('', esc(c.note)) // context (what a search checked, the change asked for) reads before the progress
+  // A search's live action belongs to the job being worked on, when that job is on the card.
+  const onLine = !single && running && !!c.active && c.jobs.slice(-12).some(j => j.job_id === c.active && !j.final)
   if (single) lines.push('', ...stepper(single, running))
-  else if (c.jobs.length) lines.push('', ...c.jobs.slice(-12).map(j => jobLine(j, running && !j.final && (c.active ? j.job_id === c.active : j === c.jobs.at(-1)))), ...(c.jobs.length > 12 ? [note(`…and ${c.jobs.length - 12} earlier`)] : []))
-  if (c.note) lines.push('', esc(c.note))
-  if (running && c.doing) lines.push('', `↳ ${note(esc(c.doing))}`)
+  else if (c.jobs.length) lines.push('', ...c.jobs.slice(-12).map(j => jobLine(j, running && !j.final && (c.active ? j.job_id === c.active : j === c.jobs.at(-1)), onLine && j.job_id === c.active ? c.doing : null)), ...(c.jobs.length > 12 ? [note(`…and ${c.jobs.length - 12} earlier`)] : []))
+  if (running && c.doing && !onLine) lines.push('', `↳ ${note(esc(c.doing))}`)
   if (c.state === 'waiting' && c.wait_until) lines.push('', `⏳ <b>Claude usage limit reached.</b>\n${note(`I'll pick this up again automatically at ${clock(c.wait_until)}.`)}`)
   const fin = single?.final ?? c.final
   if (c.state === 'ended' && fin) lines.push('', `${fin.emoji} ${esc(fin.text)}`)
@@ -88,6 +92,7 @@ export function renderCard(c: Card, now = Date.now()): Page {
   if (c.state === 'paused') rows.push([{ text: '▶️ Resume', data: 'H:resume', style: 'success' }])
   if (c.state !== 'ended') rows.push([...(url ? [{ text: '🔗 Posting', url }] : []), { text: '✋ Stop', data: `x:${c.key}` }])
   else {
+    rows.push(...pairs(fin?.why ?? [], 3))
     rows.push(...pairs(fin?.buttons ?? [], 2)) // two per row: four on one row get cut off on a phone
     if (url) rows.push([{ text: '🔗 Open posting', url }])
     // A search card has no room for each job's buttons: point to where they are.

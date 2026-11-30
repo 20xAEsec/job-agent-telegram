@@ -91,7 +91,9 @@ export function createPipeline(d: PipeDeps) {
     }
     if (f.ats && f.ats !== 'generic') {
       doing('Reading the application form')
-      const i = await d.run(['inspect', id], { timeoutMs: 3 * 60_000 })
+      let i = await d.run(['inspect', id], { timeoutMs: 3 * 60_000 })
+      // once more on a blip: with no fields.json the analysis calls the form unfillable and the job becomes a kit for good
+      if (!i.ok && i.code !== 'closed' && i.code !== 'no_adapter') i = await d.run(['inspect', id], { timeoutMs: 3 * 60_000 })
       if (!i.ok && i.code === 'closed') return false
     }
     return true
@@ -146,24 +148,43 @@ export function createPipeline(d: PipeDeps) {
     await set(id, 'KIT_READY', `match ${a.match?.score ?? '?'}/100`)
   }
 
+  // The resume and cover letter, skipping what is already made.
+  async function documents(id: string) {
+    const j = jobDir(id)
+    if (mtime(join(j, 'resume.pdf')) < mtime(join(j, 'analysis.json'))) await tailorStep(id)
+    if (wantLetter(d.settings(), an(id)) && !existsSync(join(j, 'cover_letter.pdf'))) await letterStep(id)
+  }
+
   // READY -> FILLED_DRY. false: stopped (questions, a person needed, closed).
   async function prepare(id: string): Promise<boolean> {
-    const j = jobDir(id), a = an(id), s = d.settings()
-    if (mtime(join(j, 'resume.pdf')) < mtime(join(j, 'analysis.json'))) await tailorStep(id)
-    if (wantLetter(s, a) && !existsSync(join(j, 'cover_letter.pdf'))) await letterStep(id)
-    const p = await d.run(['plan', 'build', id])
-    if (!p.ok) {
-      if (p.code === 'needs_answers' && p.questions?.length) { await ask(id, p.questions); return false }
-      await set(id, 'NEEDS_HUMAN', p.code === 'missing_document' ? 'The form needs a file I could not make (like a cover letter). Open the posting to apply yourself' : MISMATCH)
-      return false
+    await documents(id)
+    // The form was read when the job was scored, and may have changed since (a question added or dropped). Once, read it
+    // again, plan it again and fill again, before the user is asked to look.
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const p = await d.run(['plan', 'build', id])
+      if (!p.ok) {
+        if (p.code === 'needs_answers' && p.questions?.length) { await ask(id, p.questions); return false }
+        await set(id, 'NEEDS_HUMAN', p.code === 'missing_document' ? 'The form needs a file I could not make (like a cover letter). Open the posting to apply yourself' : MISMATCH)
+        return false
+      }
+      d.progress({ job_id: id, stage: 'fill' })
+      doing('Filling in the form (practice: nothing is sent)')
+      const f = await d.run(['fill', id, '--dry-run'], { timeoutMs: 5 * 60_000 })
+      if (f.ok) return true
+      if (f.code === 'needs_answers' && f.questions?.length) { await ask(id, f.questions); return false } // required boxes the page added: asked like plan build's
+      // closed and needs_human: fill already set the status, with a plain-words reason for the card.
+      if (f.code === 'closed' || f.code === 'needs_human') return false
+      // A value the page refused does not get better by filling it again; only fields added or removed on the page do.
+      const changed = f.code === 'plan_mismatch' && (f.unplanned_required?.length || f.missing_on_page?.length || f.extra_on_page?.length)
+      if (attempt === 1 && changed) {
+        doing('The form changed since I read it: reading it again')
+        const i = await d.run(['inspect', id], { timeoutMs: 3 * 60_000 })
+        if (i.ok) continue
+        if (i.code === 'closed') return false // inspect already marked the job closed
+      }
+      break
     }
-    d.progress({ job_id: id, stage: 'fill' })
-    doing('Filling in the form (practice: nothing is sent)')
-    const f = await d.run(['fill', id, '--dry-run'], { timeoutMs: 5 * 60_000 })
-    if (f.ok) return true
-    // closed and needs_human: fill already set the status, with a plain-words reason for the card. A plan the page disagrees
-    // with (a control the form API never listed, a value the page refused) does not get better by filling it again.
-    if (f.code !== 'closed' && f.code !== 'needs_human') await set(id, 'NEEDS_HUMAN', MISMATCH)
+    await set(id, 'NEEDS_HUMAN', MISMATCH)
     return false
   }
 
@@ -175,7 +196,11 @@ export function createPipeline(d: PipeDeps) {
       return false
     }
     d.progress({ job_id: id, stage: 'review' })
-    await d.review(id)
+    try { await d.review(id) } catch (e) {
+      // The plan or an upload changed between building the review and showing it: fill it in again (`advance` allows this twice).
+      if (/stale/.test(String(e)) && await set(id, 'READY', 'the form changed: filling it in again')) return true
+      throw e
+    }
     return false
   }
 
@@ -194,7 +219,8 @@ export function createPipeline(d: PipeDeps) {
           if (!a.supported) {
             const r = reread ? null : await d.run(['resolve', id], { timeoutMs: 2 * 60_000 })
             reread = true
-            if (r?.ok && r.duplicate_of) { await set(id, 'SKIPPED', 'Same job as one already in your list'); return }
+            // "Apply anyway" is the user's own choice: a kit for this listing, not the same skip again (it looped on a real job)
+            if (r?.ok && r.duplicate_of && !ignoreGate) { await set(id, 'SKIPPED', 'Same job as one already in your list'); return }
             if (r?.ok && r.resolved) { // the employer's own fillable form: read that one instead
               d.progress({ job_id: id, stage: 'read', url: r.url })
               if (!(await read(id)) || !(await analyze(id, t.payload.tier))) return
@@ -202,7 +228,13 @@ export function createPipeline(d: PipeDeps) {
             }
             return kit(id)
           }
-          if (a.questions?.length) return ask(id, a.questions)
+          if (a.questions?.length) {
+            await ask(id, a.questions)
+            // The slow part, while the user answers. Nothing may escape, a usage limit included: a requeued task would
+            // only find NEEDS_ANSWERS and stop. prepare() makes whatever is still missing.
+            await documents(id).catch(e => log(`documents ${id}: ${e instanceof Halt ? e.o.kind : e}`))
+            return
+          }
           if (!(await set(id, 'READY'))) return
           break
         }
@@ -219,7 +251,11 @@ export function createPipeline(d: PipeDeps) {
     let id = t.job_id
     if (p.url && !mode) {
       const r = await d.run(['job', 'new', String(p.url), '--source', p.source === 'discovery' ? 'discovery' : 'manual'])
-      if (!r.ok) return { kind: 'error', text: "That link doesn't look like a job posting.", denials: [] }
+      if (!r.ok) {
+        const bad = r.code === 'bad_url'
+        log(`job new: ${r.code}${bad ? ` ${String(p.url).slice(0, 200)}` : ''}`)
+        return { kind: 'error', text: bad ? p.source === 'discovery' ? "I couldn't open one of the jobs I found." : "That link doesn't look like a job posting." : 'Something went wrong on my side before I could open this job. Try again in a minute.', denials: [] }
+      }
       if (r.duplicate && !(t.interrupted || t.job_id === r.job_id)) { // a link sent again: the card shows where that job is
         const g = await d.run(['job', 'get', r.job_id])
         d.progress({ job_id: r.job_id, url: String(p.url), ...(g.company ? { title: `${g.company} · ${g.role}` } : {}) })
@@ -246,7 +282,8 @@ export function createPipeline(d: PipeDeps) {
         await set(id, 'READY')
       }
     }
-    await advance(id, t, mode === 'apply_anyway')
+    // "Apply anyway" outlives its task: continuing a stopped one must not skip the job again.
+    await advance(id, t, mode === 'apply_anyway' || !!g.history?.some((h: { detail?: string }) => h.detail === 'you chose Apply anyway'))
     return DONE
   }
 

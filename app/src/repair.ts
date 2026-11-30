@@ -39,6 +39,26 @@ export const failedPage = (id: string, why: string): Page => ({
   rows: [[{ text: '🔄 Try again', data: `fix:ok:${id}` }, { text: '⏭ Not now', data: `fix:no:${id}` }]],
 })
 
+// Shown instead of starting a repair when `gh` is not on PATH. Text only: nothing is installed for the user.
+export function noGhPage(platform: string = process.platform): Page {
+  const win = platform === 'win32'
+  const install = win ? 'Tap ⬇️ below to download the Windows installer, then open it and click through (or type <code>winget install --id GitHub.cli</code> in a terminal)'
+    : platform === 'darwin' ? 'Type <code>brew install gh</code> in a terminal'
+    : 'Tap ⬇️ below and follow the steps for your system'
+  const url = win ? 'https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_windows_amd64.msi' : 'https://cli.github.com'
+  return {
+    text: [
+      heading('🔧', 'One thing to install first'),
+      'To look into problems and share a fix, I need the GitHub command-line tool, and it isn\'t on this computer yet.', '',
+      `1. ${install}.`,
+      '2. Close JobAgent, open a <b>new</b> terminal and start JobAgent again, so it can find the tool.',
+      '3. Type <code>gh auth login</code> in that terminal and follow the steps.',
+      '4. Tap 🔧 Let Claude look into this again.',
+    ].join('\n'),
+    rows: platform === 'darwin' ? [] : [[{ text: win ? '⬇️ Download for Windows' : '⬇️ Install steps', url }]],
+  }
+}
+
 export const discardedPage = (): Page => ({
   text: `${heading('⏭', 'Not shared')}\n${note('I threw the fix away. Nothing was sent.')}`,
   rows: [],

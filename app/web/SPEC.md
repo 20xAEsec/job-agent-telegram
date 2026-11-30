@@ -21,7 +21,11 @@ to a new pose ("kinetic"), so each section feels like its own place in the same 
 | `--bg` | `#000` | page (additive light needs pure black) |
 | `--panel` / `--panel-solid` | `rgba(3,11,20,.76)` / `rgba(3,10,18,.95)` | glass / sticky bars, small items |
 | `--well` | `rgba(2,9,16,.55)` | items inside panels |
+| `--ink` / `--ink-dim` / `--ink-faint` | `#eaf7ff` / `#a6bfce` / `#8aa3b3` | text; faint stays ≥ 4.5:1 even where the light is brightest behind the glass |
 | warn / bad | `#fcd38a` / `#ff8fa3` | |
+
+Status chips use one rule everywhere (a pill with a dot): amber = waiting for you, cyan = JobAgent is on it, green = sent
+(applied, interview, offer), grey = closed.
 
 Type: system fonts only (CSP blocks Google Fonts). Titles `Segoe UI Variable Display` weight 250 with a white→ice→steel
 gradient and a `rgba(53,200,240,.28)` glow; kickers 11px, `.28em` tracking, uppercase, `--col-mid`.
@@ -71,14 +75,18 @@ On `jobagent:view` the camera travels 1.9 s (easeInOutCubic) to the section pose
 
 Plus: spin 0.02 rad/s; scroll pulls the camera back 0.9 and down 0.7; pointer parallax ±0.35 / ±0.22 (not on touch);
 pointer speed raises `uEnergy`. Rig offset: wide `(0.9, 0.5, 0)`, narrow `(0, 1.3, 0)`. UI entrances: `.rise`, 0.85 s,
-`cubic-bezier(.22,1,.36,1)`, 70 ms stagger, only on navigation (never on the live refresh).
+`cubic-bezier(.22,1,.36,1)`, 70 ms stagger, only on navigation (never on the live refresh). Loading views show shimmering
+skeleton panels (`.sk`), never a "Loading…" line.
 
 ## 6. Guards (keep, with their reasons)
 
 - dpr `min(devicePixelRatio, lowPower ? 1 : 1.5)`: soft light gains nothing above 1.5 and costs 2.25× the fragments.
 - Size from `canvas.clientWidth/Height`, never `innerHeight`: `100lvh` does not change when a phone's URL bar hides.
 - Resize debounced 120 ms. `dt` clamped to 0.05 s (tab refocus). Skip frames while `document.hidden`.
-- `prefers-reduced-motion`: render one frame and stop; view changes jump to the pose and render once.
+- Idle cap 30 fps (`IDLE_FRAME = 1/31`) unless travelling or `energy ≥ 0.03`: light this slow looks the same, and every
+  frame also re-blurs each glass panel, so idle GPU work halves.
+- `prefers-reduced-motion`: render one frame and stop; view changes jump to the pose and render once. UI entrances lose
+  their stagger delay too, and in-page scrolls jump instead of gliding.
 - Any WebGL error: `data-scene="off"` and the CSS gradient background stays. The app works without the scene.
 - `data-scene="ready"` on `<html>` when running (the screenshot harness waits for it).
 
@@ -86,11 +94,25 @@ pointer speed raises `uEnergy`. Rig offset: wide `(0.9, 0.5, 0)`, narrow `(0, 1.
 
 Sidebar (brand, 8 sections with badges, status card, Pause / Search now) + main column (kicker, title, hairline,
 always-visible "Paste a job link" box). Under 900px the sidebar becomes a top bar with a scrolling icon nav (label only
-on the current section). Under 560px the review action bar stops being sticky. 16px gutters; no horizontal page scroll.
+on the current section, which is scrolled to the centre; the right edge fades to say there is more), and segmented
+filters and the settings sub-nav become one swipeable row. Under 560px the brand name hides, the header tightens, and
+the review action bar stays sticky as one swipeable row with Approve first. 16px gutters; no horizontal page scroll.
+
+- **Next step:** the Overview hero's brightest button is the first thing waiting for the user (review → question
+  forms → apply-yourself kits → stuck jobs), and Search now steps down to a plain button; Stop everything is a quiet
+  red text button. Tiles with nothing waiting go dim; tiles with work show `→`.
+- **Touch:** on coarse pointers or under 560px every button, chip, tab and option is at least 44px tall.
+- **Dialogs:** while the drawer or a confirm box is open, everything under it is `inert`. Focus rings show on the link
+  box and tag inputs (`:focus-within`). Error toasts are `role=alert`.
+- **Feedback:** a settings tap shows its new state at once (the row dims while saving and is redrawn from the saved
+  value, so a refused change snaps back). If a refresh fails, the last view stays and a bar at the top says JobAgent
+  can't be reached; if the first load fails, the page says so with a Try again button.
 
 ## 8. Checking it
 
 `cd app && bun run dev/dash.ts` prints a link to a fixture dashboard; then
 `uv run --project agent python app/dev/dash_shot.py <link>` screenshots every section at 1600×900 and 390×844 into
-`app/dev/out/`, clicks through the main actions, and prints any page errors. Look at the images: text must stay
+`app/dev/out/`, clicks through the main actions, and prints any page errors, any view that scrolls sideways, and a
+page left reachable behind a confirm box. It also shoots the phone review mid-scroll (`dash-390-review-mid.png`, the
+sticky action bar) and the "can't reach JobAgent" bar (`dash-1600-offline.png`). Look at the images: text must stay
 legible over the brightest part of the light, and the light should sit in the empty space, not behind the copy.

@@ -46,6 +46,14 @@ def _document(f: dict, j: Path) -> dict | None:
     return {"fid": f["fid"], "action": "upload", "value": name, "source": "document"} if (j / name).is_file() else None
 
 
+def questions(fields: list, an: dict, fids: list) -> list[dict]:
+    """The Open Questions for required fields with no value (the analysis's own question wins). Also used by fill."""
+    cls = {c.get("fid"): c for c in an.get("field_classification") or [] if isinstance(c, dict)}
+    byf, asked = {f["fid"]: f for f in fields}, {q.get("fid"): q for q in an.get("questions") or [] if isinstance(q, dict)}
+    qs = [asked.get(fid) or question_for(byf[fid], None, bool(cls.get(fid, {}).get("sensitive")) or is_sensitive(byf[fid]), cls.get(fid, {}).get("save_key")) for fid in fids]
+    return [{**q, "qid": f"q{i + 1}"} for i, q in enumerate(qs)]
+
+
 def build(d: Path, job_id: str) -> dict:
     j = store.jdir(d, job_id)
     fields = _load(j / "fields.json", None)
@@ -79,9 +87,7 @@ def build(d: Path, job_id: str) -> dict:
     if docs:
         return {"ok": False, "code": "missing_document", "fids": docs, "error": "a required file upload has no file to go in it"}
     if missing:
-        byf, asked = {f["fid"]: f for f in fields}, {q.get("fid"): q for q in an.get("questions") or [] if isinstance(q, dict)}
-        qs = [asked.get(fid) or question_for(byf[fid], None, bool(cls.get(fid, {}).get("sensitive")) or is_sensitive(byf[fid]), cls.get(fid, {}).get("save_key")) for fid in missing]
-        return {"ok": False, "code": "needs_answers", "fids": missing, "questions": [{**q, "qid": f"q{i + 1}"} for i, q in enumerate(qs)],
+        return {"ok": False, "code": "needs_answers", "fids": missing, "questions": questions(fields, an, missing),
                 "error": "required fields have no value: ask the user"}
     plan = {"fields": rows}
     fill.check_plan(plan, {f["fid"]: f for f in fields})

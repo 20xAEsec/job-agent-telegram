@@ -226,7 +226,7 @@ def main(argv=None) -> int:
         exc, res = e, {"ok": False, "code": e.code, "error": str(e)}
     except Exception as e:  # noqa: BLE001 - contract: always one JSON object on stdout
         exc, res = e, {"ok": False, "code": "internal", "error": type(e).__name__}
-    if not res.get("ok"):
+    if not res.get("ok") and not res.pop("logged", False):  # handoff writes its own line with the real cause
         errlog.record(a.data_dir, a.cmd, str(res.get("code", "?")), exc)
     print(json.dumps(res))
     return 0 if res.get("ok") else 1

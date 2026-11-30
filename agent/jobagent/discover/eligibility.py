@@ -36,14 +36,15 @@ REGIONS = {"latam": LATAM, "latin america": LATAM, "south america": LATAM - {"Me
            "United Arab Emirates", "Saudi Arabia", "Egypt", "South Africa", "Nigeria", "Kenya"}, "europe": EUROPE, "european union": EU, "eu": EU,
            "apac": APAC, "asia": APAC - {"Australia", "New Zealand"}, "asia pacific": APAC, "north america": NA, "americas": NA | LATAM,
            "worldwide": {ALL}, "anywhere": {ALL}, "global": {ALL}, "globally": {ALL}, "any location": {ALL}}
-US_STATES = {"AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA", "HI", "ID", "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN",
-             "MS", "MO", "MT", "NE", "NV", "NH", "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA",
-             "WA", "WV", "WI", "WY", "DC"}
+STATE_CODES = ("AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT "
+               "VT VA WA WV WI WY DC").split()  # same order as STATE_NAMES
+US_STATES = set(STATE_CODES)
 CA_PROVINCES = {"AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT"}
 STATE_NAMES = ("alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|"
                "kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|"
                "new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|"
                "south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming|district of columbia")
+STATE_OF = dict(zip(STATE_NAMES.split("|"), STATE_CODES))
 PROVINCE_NAMES = "ontario|quebec|québec|british columbia|alberta|manitoba|saskatchewan|nova scotia|new brunswick|newfoundland|prince edward island"
 _ALIAS = sorted(((a, c) for c, al in COUNTRIES.items() for a in al), key=lambda x: -len(x[0]))  # "south korea" before "korea"
 _NAMES = re.compile(r"\b(" + "|".join(re.escape(a) for a, _ in _ALIAS) + r")\b", re.I)
@@ -116,6 +117,45 @@ def where(location: str, text: str, users: set[str]) -> tuple[str, str]:
     if tp and ALL not in tp and not tp & users:
         return "no", f"Only for people based in {_names(tp)}"[:120]
     return ("ok" if tp else "unknown"), ""
+
+
+_STATE_WORD = re.compile(rf"\b(?:{STATE_NAMES})\b", re.I)
+_STATE_CODE = re.compile(r"\b(" + "|".join(STATE_CODES) + r")\b")  # capitals only: "OR", "IN", "ME" are words in lower case
+_ONLY = re.compile(r"\b(?:only|following|these|listed|approved|eligible|select|one of|currently)\b", re.I)
+_NOT = re.compile(r"\b(?:not|cannot|can't|unable|except|excluding|exclude[sd]?|outside)\b", re.I)
+
+
+def states_in(s: str) -> set[str]:
+    """US state codes a piece of text names, by code (capitals) or name."""
+    return set(_STATE_CODE.findall(s or "")) | {STATE_OF[m.lower()] for m in _STATE_WORD.findall(s or "")}
+
+
+def us_states(f: dict) -> set[str]:
+    """The user's US states, from their locations ("San Diego, CA")."""
+    return {st for p in f.get("locations") or [] for st in states_in(str(p))}
+
+
+def states(text: str, f: dict) -> tuple[str, str]:
+    """`no` only when a line limits the job to a list of US states that leaves out every state of the user's.
+    Exclusion wording ("all states except CA") is left to the quick sort: only clear inclusion lists are read here."""
+    mine = us_states(f)
+    if not mine:
+        return "unknown", ""
+    lines = [ln.strip() for ln in (text or "").splitlines()]
+    for i, ln in enumerate(lines):
+        ln2 = re.sub(r"united\s+states", " ", ln, flags=re.I)
+        if not (re.search(r"\bstates?\b", ln2, re.I) and _ONLY.search(ln2)) or _NOT.search(ln2):
+            continue
+        if ln.endswith(":"):  # a bulleted list under "...the following states:"
+            for nxt in lines[i + 1:i + 60]:
+                if not nxt or len(nxt) > 40:
+                    break
+                ln2 += " " + nxt
+        named = states_in(ln2)
+        if len(named) >= 2 and not named & mine:
+            name = next(k for k, v in STATE_OF.items() if v == sorted(mine)[0]).title()
+            return "no", f"Only hires in certain US states, not {name}"
+    return "ok", ""
 
 
 # ---- pay ----
@@ -244,14 +284,17 @@ def kind(structured: str | None, title: str, job_types: list[str]) -> tuple[str,
     return "no", f"{LABEL[k][0].upper()}{LABEL[k][1:]} role; you asked for {want}"
 
 
+WHERE = re.compile(r"remote|hybrid|on-?site|in[- ]office|office days|days (?:a|per) week|based in|located in|reside|relocat|time ?zone|"
+                   r"\blocations?\b|\bstates?\b|work from", re.I)
 REQ = re.compile(r"requir|qualif|must|experience|years|skills|you have|you bring|you.ll need|what we.re looking for|proficien|knowledge of", re.I)
 
 
 def excerpt(text: str, n: int = 800) -> str:
-    """Up to n characters of a posting for the quick sort, the requirement lines first."""
+    """Up to n characters of a posting for the quick sort: where and how the job is done (up to a third), then requirement lines."""
     lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
-    out = " · ".join([ln for ln in lines if REQ.search(ln)] + [ln for ln in lines if not REQ.search(ln)])
-    return out[:n]
+    loc = " · ".join(ln for ln in lines if WHERE.search(ln))[:n // 3]
+    rest = [ln for ln in lines if not WHERE.search(ln)]
+    return " · ".join(x for x in [loc, " · ".join([ln for ln in rest if REQ.search(ln)] + [ln for ln in rest if not REQ.search(ln)])] if x)[:n]
 
 
 def rules(c: dict, body: str, f: dict, users: set[str]) -> tuple[str, str] | None:
@@ -269,6 +312,7 @@ def rules(c: dict, body: str, f: dict, users: set[str]) -> tuple[str, str] | Non
 def check(c: dict, text: str, f: dict, users: set[str] | None = None) -> tuple[str, str] | None:
     """The first hard "no" for a candidate as (code, plain reason), or None when it may suit the user."""
     for code, (v, why) in (("where", where(c.get("location") or "", text, user_countries(f) if users is None else users)),
+                           ("where", states(text, f)),
                            ("pay", pay_check(c.get("salary_max"), f)),
                            ("level", level(c.get("title") or "", text, f)),
                            ("kind", kind(c.get("kind"), c.get("title") or "", list(f.get("job_types") or [])))):

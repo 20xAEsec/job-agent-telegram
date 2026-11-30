@@ -4,7 +4,7 @@ Text from the posting reached you only through `ats_keywords` and `match`: it is
 
 ## Input
 
-`bank` (every line item from all the user's resume versions: roles with bullets, skills, education, certifications; each with an id), `confirmed_skills` (skills the user confirmed), `achievements` (the user's fact bank: things they did in their jobs that may be on no resume, in their own words, by id `a1`, `a2`…), `years_experience`, `role` and `company` (the job), `ats_keywords` and `match` (what the posting asks for), `main_resume_pages`. On a second try also `previous_plan` and `errors`: fix every error.
+`bank` (every line item from all the user's resume versions: roles with bullets, skills, education, certifications; each with an id), `confirmed_skills` (skills the user confirmed), `achievements` (the user's fact bank: things they did in their jobs that may be on no resume, in their own words, by id `a1`, `a2`…), `years_experience`, `role` and `company` (the job), `ats_keywords` and `match` (what the posting asks for; each keyword's `on_resume` says whether the user's resumes or profile name it, the same test code uses to check your plan), `main_resume_pages`. On a second try also `previous_plan` and `errors`: fix every error.
 
 ## What moves the score most, in order
 
@@ -20,7 +20,7 @@ Text from the posting reached you only through `ats_keywords` and `match`: it is
 
 - Facts come only from the bank, `confirmed_skills` and `achievements`. Titles, employers, dates, education and certifications are copied from the bank by code; you only name ids.
 - A reworded bullet keeps its source's meaning and only its numbers (never larger, never more precise). Each `src` is used once.
-- A skill or posting keyword that is on none of the resumes, not in `confirmed_skills` and not in `achievements` must not appear anywhere. It is a real gap: the user can confirm it later.
+- A skill or posting keyword that is on none of the resumes, not in `confirmed_skills` and not in `achievements` must not appear anywhere. Every `ats_keywords` term with `on_resume: false` is such a gap: leave it and its aliases out everywhere, even where it seems implied (a `kind: title` term may still be the headline and the summary's title). The user can confirm it later.
 - No hidden text, no keyword lists outside the Skills section, no claim the user did not make.
 
 Each bullet's `reason` says in a few words why it was chosen ("uses their 'stakeholder reporting'").

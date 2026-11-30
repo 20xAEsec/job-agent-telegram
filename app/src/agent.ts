@@ -100,7 +100,10 @@ export function createAgent(d: AgentDeps) {
   const persist = () => writeJson(FILE, { queue, running: Object.values(live).map(l => l!.task) })
 
   function enqueue(t: Omit<Task, 'id' | 'created' | 'tries'> & Partial<Pick<Task, 'id'>>): { task: Task; position: number; existing: boolean } {
-    const dup = t.job_id ? [...queue, ...Object.values(live).map(l => l!.task)].find(x => x.kind === t.kind && x.job_id === t.job_id && x.kind !== 'revise') : undefined
+    // A 'continue' carries the user's answers: the task that asked may still be running (or waiting after a restart) and
+    // will not pick them up, so only another waiting 'continue' makes this one a duplicate.
+    const same = t.payload.mode === 'continue' ? queue.filter(x => x.payload.mode === 'continue') : [...queue, ...Object.values(live).map(l => l!.task)]
+    const dup = t.job_id ? same.find(x => x.kind === t.kind && x.job_id === t.job_id && x.kind !== 'revise') : undefined
     if (dup) return { task: dup, position: position(dup.id), existing: true }
     const task: Task = { id: t.id ?? randomUUID().slice(0, 8), created: now(), tries: 0, ...t }
     queue.push(task)

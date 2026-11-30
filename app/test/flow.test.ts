@@ -139,6 +139,20 @@ describe('task runner', () => {
     expect(a.queued()).toHaveLength(0)
     writeJson(join(DATA, 'settings.json'), DEFAULT_SETTINGS)
   })
+
+  test('answers given while the asking task still runs queue one continue behind it', async () => {
+    writeJson(join(DATA, 'tasks.json'), {})
+    writeJson(join(DATA, 'settings.json'), DEFAULT_SETTINGS)
+    const a = createAgent({ bridge: () => ({ url: '', secret: '' }), code: () => new Promise<Outcome>(() => {}), onLive: () => {}, onFinish: () => {}, onUsage: () => {} })
+    const job = (payload: Record<string, unknown>) => a.enqueue({ kind: 'job', job_id: 'greenhouse-a-2', title: 'x', payload })
+    job({ url: 'https://x' })
+    await wait(20)
+    expect(a.live('work')).toBeDefined()
+    expect(job({ mode: 'continue' }).existing).toBe(false)
+    expect(job({ mode: 'continue' }).existing).toBe(true)
+    expect(a.queued()).toHaveLength(1)
+    writeJson(join(DATA, 'tasks.json'), {})
+  })
 })
 
 describe('bridge', () => {
@@ -191,6 +205,8 @@ describe('review gate', () => {
     expect(p.rows.flat().every((b: any) => Buffer.byteLength(b.data) <= 64)).toBe(true)
     expect(((await g.press('sk', code(ID), 1, 1, '0')) as any).text).toContain('Noted: pay')
     expect(await g.press('sk', code(ID), 1, 1, '9')).toBeUndefined()
+    writeJson(join(dir, 'status.json'), { status: 'SKIPPED', updated_at: '', history: [] })
+    expect(((await g.press('sk', code(ID), 1, 1)) as any).text).toContain('What was off?') // a double tap logs nothing more
     const rows = readFileSync(join(DATA, 'feedback.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l))
     expect(rows.map(r => [r.decision, r.reason])).toEqual([['skip', undefined], ['skip_reason', 'pay']])
     expect(readDecisions().find(r => r.job_id === ID)?.decision).toBe('skip') // the reason row doesn't hide the skip

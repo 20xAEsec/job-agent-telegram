@@ -4,7 +4,7 @@ import json
 import time
 from pathlib import Path
 
-from . import browser, safety, store
+from . import browser, errlog, safety, store
 from .ats import detect
 from .ats.base import Unexpected, match_option
 from .paths import atomic_write_json
@@ -15,6 +15,9 @@ PLAIN = {
     "login": "The form wants you to log in or create an account, which I never do. Please apply on the site",
     "unexpected": "The form page was not what I expected, so I stopped before sending anything",
 }
+
+
+ASKABLE = {"text", "textarea", "select", "multiselect", "checkbox", "date", "month"}  # boxes a typed answer can fill (not uploads or custom widgets)
 
 
 def _left_for_you(left: list[dict]) -> str:
@@ -123,7 +126,12 @@ def fill_job(d: Path, job_id: str, dry_run: bool, prepare=None) -> dict:
     out = {"plan_hash": ph, **report, "unplanned_required": unplanned, "extra_on_page": extra, "empty_required": [x["fid"] for x in left],
            "screenshot": str(shot) if shot else None}
     atomic_write_json(j / "fill_report.json", out)
-    if left:  # say exactly which boxes, on the card, instead of "the form didn't match"
+    ask = [x["fid"] for x in left if x["fid"] in fields and x["fid"] not in planned and fields[x["fid"]].get("type") in ASKABLE]
+    if left and len(ask) == len(left):  # all answerable in words: Open Questions, then plan build and fill again (answered ones are planned, so never asked twice)
+        from .formplan import _load, questions  # here, not at the top: formplan imports this module
+        return {"ok": False, "code": "needs_answers", "fids": ask, "questions": questions(list(fields.values()), _load(j / "analysis.json", {}) or {}, ask),
+                "error": "required boxes are still empty after filling: ask the user"}
+    if left:  # an upload, a custom widget or a box the API never listed: say exactly which, on the card, for Open filled form
         store.set_status(d, job_id, "NEEDS_HUMAN", _left_for_you(left))
         return {"ok": False, "code": "needs_human", "reason": "empty_required", "empty_required": [x["label"] for x in left],
                 "error": "required boxes are still empty after filling: a person has to finish them"}
@@ -131,6 +139,22 @@ def fill_job(d: Path, job_id: str, dry_run: bool, prepare=None) -> dict:
         return {"ok": False, "code": "plan_mismatch", "error": "the plan and the page disagree: fix the plan or ask the user", **{k: out[k] for k in ("errors", "missing_on_page", "unplanned_required", "extra_on_page")}}
     store.set_status(d, job_id, "FILLED_DRY", "dry fill ok")
     return {"ok": True, "filled": len(report["filled"]), "extra_on_page": extra, "screenshot": out["screenshot"]}
+
+
+def handoff_reason(e: Exception, step: str) -> tuple[str, str]:
+    """(code, plain words) for why the filled-in window failed. `step` is where it stopped: open, load, field or fill.
+    The exception text is only matched, never shown: it can carry posting text."""
+    msg, name = str(e).lower(), type(e).__name__
+    if "user data directory is already in use" in msg or "processsingleton" in msg:
+        return "busy", "A JobAgent browser window is already open. Close it and try again"
+    # a tab closed mid-goto raises a plain Error "net::ERR_ABORTED; maybe frame was detached?" (Playwright 1.65)
+    if name == "TargetClosedError" or "has been closed" in msg or "target closed" in msg or "frame was detached" in msg:
+        return "not_filled", "The browser window was closed before I finished filling in the form"
+    if step == "load":
+        return "not_filled", "The application page never loaded. Check your internet connection"
+    if step == "field" and name == "TimeoutError":
+        return "not_filled", "The form never showed up on the page, so there was nothing to fill in"
+    return "not_filled", "I couldn't fill the form in this time"
 
 
 def handoff(d: Path, job_id: str, prepare=None, wait: int = 3600, headless: bool = False) -> dict:
@@ -145,16 +169,19 @@ def handoff(d: Path, job_id: str, prepare=None, wait: int = 3600, headless: bool
     fields = {f["fid"]: f for f in _read(j, "fields.json")}
     rows = check_plan(_read(j, "plan.json"), fields)
     safety.plan_hash(j)  # proves every upload exists
-    report, sent, left = None, False, []
+    report, sent, left, step = None, False, [], "open"
     try:
         with browser.session(d, ad.allowed_hosts(m), headless=headless, profile=True) as ctx:
             if prepare:
                 prepare(ctx)
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
             end = time.time() + wait
+            step = "load"
             page.goto(ad.apply_url(m), wait_until="load", timeout=45000)
+            step = "field"
             # a full-page human check comes before the form: wait while the user passes it
             page.wait_for_selector(next(iter(fields.values()))["selector"], state="attached", timeout=wait * 1000)
+            step = "fill"
             report = ad.fill(page, rows, fields, j)
             left = ad.empty_required(page, fields)
             _mark(page, left)
@@ -167,10 +194,10 @@ def handoff(d: Path, job_id: str, prepare=None, wait: int = 3600, headless: bool
                     page.wait_for_timeout(5000)  # let them see the confirmation
                     break
     except Exception as e:  # noqa: BLE001 - the window was closed, the profile is in use, or the page never loaded
-        if "user data directory is already in use" in str(e).lower() or "processsingleton" in str(e).lower():
-            return {"ok": False, "code": "busy", "error": "a JobAgent browser window is already open; close it and try again"}
-        if report is None:
-            return {"ok": False, "code": "not_filled", "error": f"the form could not be filled in ({type(e).__name__})"}
+        code, why = handoff_reason(e, step)
+        if code == "busy" or report is None:
+            errlog.record(d, "handoff", f"{code}: {why}", e)
+            return {"ok": False, "code": code, "error": why, "logged": True}
     if sent and store.status(d, job_id)["status"] != "APPLIED_SELF":  # they may have tapped "I applied" already
         store.set_status(d, job_id, "APPLIED_SELF", "you sent it from the window I filled in")
     bad = [x["fid"] for x in report["errors"]] + report["missing_on_page"] if report else []

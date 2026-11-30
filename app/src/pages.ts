@@ -3,7 +3,7 @@ import { createHash } from 'crypto'
 import type { Live, Usage } from './agent'
 import type { Form } from './forms'
 import { code, inProgress, jobTitle, lastDetail, needsYou, statusOf, type Job, type Screened, canOpenForm } from './jobs'
-import { ago, bar, breakdownLines, elapsed, esc, heading, kv, label, money, mustHaveLine, nav, note, pairs, plural, quote, short, until, type Btn, type Page } from './kit'
+import { ago, bar, breakdownLines, elapsed, esc, heading, jobMeta, kv, label, money, mustHaveLine, nav, note, pairs, plural, quote, short, until, type Btn, type Page } from './kit'
 import { practiceForced, practiceOn, SOURCES, type Settings } from './state'
 
 export type HomeCtx = {
@@ -80,7 +80,8 @@ function searchWhere(c: HomeCtx): string {
   const src = c.s.discovery.sources, sites = src.filter(x => x !== 'companies').map(x => SOURCES[x])
   const co = !src.includes('companies') || c.companies == null ? null
     : c.companies ? plural(c.companies, 'company', 'companies') : c.s.discovery.web_search ? 'finding companies' : sites.length ? null : '⚠️ no companies to watch yet'
-  return [co, ...sites].filter(Boolean).map(x => ` · ${x}`).join('')
+  // Named up to two sites; more become a count, so the line stays one line on a phone (Settings → Auto-search names them).
+  return [co, ...(sites.length > 2 ? [plural(sites.length, 'job site')] : sites)].filter(Boolean).map(x => ` · ${x}`).join('')
 }
 
 // The one thing most worth doing now: Home's first (primary) button. Pure.
@@ -88,8 +89,9 @@ export function nextAction(c: HomeCtx): Btn {
   const n = needsCount(c)
   const one = (st: string) => c.jobs.find(j => j.status === st)
   if (!c.s.onboarded) return { text: '🧩 Finish setup', data: 'o:resume', style: 'success' }
-  if (n.reviews) return { text: n.reviews === 1 ? '🔔 Review your application' : `🔔 Review ${n.reviews} applications`, data: n.reviews === 1 ? `r:rv:${code(one('AWAITING_APPROVAL')!.id)}` : 'Q:0', style: 'success' }
-  if (n.kits) return { text: n.kits === 1 ? '🧰 Apply yourself: 1 match' : `🧰 Apply yourself: ${n.kits} matches`, data: n.kits === 1 ? `j:kit:${code(one('KIT_READY')!.id)}` : 'N:0', style: 'success' }
+  // One waiting: name it, so the button says where it goes.
+  if (n.reviews) return { text: n.reviews === 1 ? `🔔 Review · ${short(jobTitle(one('AWAITING_APPROVAL')!), 34)}` : `🔔 Review ${n.reviews} applications`, data: n.reviews === 1 ? `r:rv:${code(one('AWAITING_APPROVAL')!.id)}` : 'Q:0', style: 'success' }
+  if (n.kits) return { text: n.kits === 1 ? `🧰 Apply yourself · ${short(jobTitle(one('KIT_READY')!), 30)}` : `🧰 Apply yourself: ${n.kits} matches`, data: n.kits === 1 ? `j:kit:${code(one('KIT_READY')!.id)}` : 'N:0', style: 'success' }
   if (n.forms) return { text: `❓ Open Questions (${n.forms})`, data: 'F:list', style: 'primary' }
   if (n.other) return { text: `🙋 Fix ${plural(n.other, 'stuck job')}`, data: 'N:0', style: 'primary' }
   if (c.work) return { text: '📋 See my jobs', data: 'J:a:0' }
@@ -122,7 +124,7 @@ export function home(c: HomeCtx, now = Date.now()): Page {
       : `🔭 <b>Auto-search:</b> off ${note('(I only work on links you send)')}`,
     ...(c.filtered ? [c.filtered] : []),
     `📊 <b>This week:</b> ${w.found} found${trend(w.found, w.found_before)} · ${w.ready} prepared · ${practiceOn(s) && !w.sent ? `${w.practice} practice runs` : `${w.sent} sent`}`,
-    ...(c.usage?.five_hour != null ? [`⚡ <b>Claude usage:</b> ${bar(c.usage.five_hour, 1)} ${Math.round(c.usage.five_hour * 100)}% ${note('of your 5-hour limit')}`] : []),
+    ...(c.usage?.five_hour != null ? [`⚡ <b>Claude usage:</b> ${bar(c.usage.five_hour, 1, 5)} ${Math.round(c.usage.five_hour * 100)}% ${note('of 5-hour limit')}`] : []),
   ]
   // Primary action first, then the usual places; nothing appears twice.
   const first = nextAction(c)
@@ -205,7 +207,7 @@ export function filteredPage(rows: Screened[], country: string, now = Date.now()
   if (!rows.length) return { text: `${heading('🔎', 'Filtered out')}\n\nNothing yet.\n${note('Jobs Auto-search skips before reading them in full show up here, with the reason.')}`, rows: [nav()] }
   const newest = rows.slice(-10).reverse()
   const text = [
-    heading('🔎', 'Filtered out'), note(`${plural(rows.length, 'job')} in the last 30 days, skipped before I read them in full.`), '',
+    heading('🔎', 'Filtered out'), note(`${plural(rows.length, 'job')} in the last 30 days, skipped before a full read.`), '',
     ...groups(rows, country).slice(0, 8).map(([w, n]) => `• <b>${n}</b> · ${esc(w)}`), '',
     '<b>Newest</b>',
     ...newest.map((r, i) => `${i + 1}. ${esc(short([r.company, r.title].filter(Boolean).join(' · ') || 'A job', 60))}\n    ${note(`${esc(short(r.reason, 90))} · ${ago(r.at, now)}`)}`),
@@ -385,7 +387,7 @@ export function jobsPage(jobs: Job[], tab: string, pg: number, outcomes: Record<
   const slice = list.slice(p * PER, (p + 1) * PER)
   const counts = Object.fromEntries(Object.entries(TABS).map(([k, [, f]]) => [k, jobs.filter(j => f(j, outcomes[j.id])).length]))
   const body = slice.length
-    ? slice.map(j => `${statusOf(j.status).emoji} <b>${esc(short(jobTitle(j), 56))}</b>${j.score != null ? ` · ${j.score}` : ''}\n     ${note(`${statusOf(j.status).text}${outcomes[j.id] ? ` · ${esc(label(outcomes[j.id]))}` : ''} · ${ago(j.updated_at)}`)}`)
+    ? slice.map(j => `${statusOf(j.status).emoji} <b>${esc(short(jobTitle(j), 56))}</b>${j.score != null ? ` · ${j.score}/100` : ''}\n     ${note(`${statusOf(j.status).text}${outcomes[j.id] ? ` · ${esc(label(outcomes[j.id]))}` : ''} · ${ago(j.updated_at)}`)}`)
     : [note(tab === 'a' ? 'Nothing in progress. Send me a job link to start one, or search now.' : 'Nothing here yet.')]
   if (tab === 'd' && slice.some(j => j.status === 'DRY_RUN_DONE')) body.push('', note('🧪 = practice run: nothing was sent.'))
   const pager: Btn[] = pages > 1 ? [
@@ -398,7 +400,7 @@ export function jobsPage(jobs: Job[], tab: string, pg: number, outcomes: Record<
       ...pairs(slice.map(j => ({ text: `${statusOf(j.status).emoji} ${short(jobTitle(j), 26)}`, data: `j:v:${code(j.id)}` }))),
       ...(pager.length ? [pager] : []),
       ...(!list.length && tab === 'a' ? [[{ text: '🔎 Search now', data: 'd:run', style: 'primary' as const }]] : []),
-      [{ text: '📊 Insights', data: 'I:0' }, { text: '⬇️ Spreadsheet (CSV)', data: 'J:csv' }],
+      [{ text: '📊 Insights', data: 'I:0' }, { text: '⬇️ Spreadsheet', data: 'J:csv' }],
       nav(),
     ],
   }
@@ -414,14 +416,16 @@ const savedRows = (c: string): Btn[][] => [
 
 export function jobPage(j: Job, x: { running: boolean; hasForm: boolean; outcome?: string; usedPct?: number; saved?: 'review' | 'kit' }): Page {
   const c = code(j.id), st = statusOf(j.status)
-  const timeline = j.history.slice(-5).reverse().map(h => `${statusOf(h.status).emoji} ${esc(statusOf(h.status).text)}${h.detail ? `: ${esc(short(h.detail, 80))}` : ''} ${note(`· ${ago(h.at)}`)}`)
+  const quoted = !!lastDetail(j) && (j.status === 'NEEDS_HUMAN' || j.status === 'FAILED' || j.status === 'SKIPPED')
+  // The newest step's detail is already quoted under Status: History does not say it twice.
+  const timeline = j.history.slice(-5).reverse().map((h, i) => `${statusOf(h.status).emoji} ${esc(statusOf(h.status).text)}${h.detail && !(i === 0 && quoted) ? `: ${esc(short(h.detail, 80))}` : ''} ${note(`· ${ago(h.at)}`)}`)
   const text = [
     heading('🏢', esc(jobTitle(j))),
-    [j.location && `📍 ${esc(j.location)}`, j.salary && `💵 ${esc(j.salary)}`, j.score != null && `📊 Match ${j.score}/100`].filter(Boolean).join('  ·  '),
+    jobMeta(j), // facts and score parts under the heading, as on the review card
+    ...breakdownLines(j.breakdown).map(l => note(l)),
     '', kv('Status', `${st.emoji} ${esc(st.text)}`),
-    ...(lastDetail(j) && (j.status === 'NEEDS_HUMAN' || j.status === 'FAILED' || j.status === 'SKIPPED') ? [quote(esc(lastDetail(j)))] : []),
-    ...(breakdownLines(j.breakdown).length ? ['', ...breakdownLines(j.breakdown).map(l => note(l))] : []),
-    ...(j.must_haves.length ? [`<b>They require</b> ${mustHaveLine(j.must_haves)}`] : []),
+    ...(quoted ? [quote(esc(lastDetail(j)))] : []),
+    ...(j.must_haves.length ? ['', `<b>They require</b> ${mustHaveLine(j.must_haves)}`] : []),
     ...(j.reasons.length ? ['', '<b>Why it fits</b>', ...j.reasons.map(r => `• ${esc(r)}`)] : []),
     ...(j.dealbreakers.length ? [`⚠️ ${esc(j.dealbreakers.join('; '))}`] : []),
     ...(x.outcome ? ['', kv('Outcome', OUTCOME_LABEL[x.outcome] ?? esc(x.outcome))] : []),
@@ -435,6 +439,8 @@ export function jobPage(j: Job, x: { running: boolean; hasForm: boolean; outcome
   if (!x.running && canOpenForm(j.id, j.status, lastDetail(j))) act.push([{ text: '🖥 Open filled form', data: `j:of:${c}`, style: 'success' }])
   if ((j.status === 'NEEDS_HUMAN' || j.status === 'FAILED') && !x.running) act.push([{ text: '🔄 Try again', data: `j:rt:${c}`, style: 'success' }, { text: '✅ I applied myself', data: `j:ap:${c}` }])
   if (j.status === 'SKIPPED' && !x.running) act.push([{ text: '↩ Apply anyway', data: `j:any:${c}` }])
+  // Left partway (stopped, or a step failed): without this the job has no way forward once its card has scrolled away.
+  if (!x.running && ['NEW', 'FETCHED', 'SCORED', 'READY', 'FILLED_DRY'].includes(j.status)) act.push([{ text: '🔄 Continue', data: `j:rt:${c}`, style: 'success' }])
   if (x.running) act.push([{ text: '✋ Stop working on it', data: `j:x:${c}`, style: 'danger' }])
   if (j.status === 'SUBMITTED' || j.status === 'DRY_RUN_DONE') act.push([{ text: j.status === 'SUBMITTED' ? '🧾 Receipt' : '🧾 Practice receipt', data: `j:rc:${c}` }])
   if (x.saved === 'review' && ['SUBMITTED', 'APPLIED_SELF', 'DRY_RUN_DONE'].includes(j.status)) act.push(...savedRows(c))
@@ -498,6 +504,10 @@ export function completeness(s: Settings, contact: Record<string, string>, answe
 
 export function profilePage(s: Settings, contact: Record<string, string>, answers: AnswerRec[], resume: string | null, versions: string[] = []): Page {
   const c = completeness(s, contact, answers)
+  // The button that fills the first gap in "Missing" is the one primary (work authorization is asked in Open Questions).
+  const fix = c.missing.find(m => ['your name', 'email', 'phone', 'job titles', 'locations'].includes(m))
+  const fixAt = !fix ? null : fix === 'job titles' || fix === 'locations' ? 'S:search' : 'p:edit'
+  const go = (data: string) => (data === fixAt ? { style: 'primary' as const } : {})
   return {
     text: [
       heading('👤', 'Your profile'), '',
@@ -514,8 +524,8 @@ export function profilePage(s: Settings, contact: Record<string, string>, answer
       note('Answers you give me once are reused on every application, so I never ask twice.'),
     ].join('\n'),
     rows: [
-      [{ text: '💾 Saved answers', data: 'a:l:0' }, { text: '✏️ Contact details', data: 'p:edit' }],
-      [{ text: '📄 Replace resume', data: 'p:resume' }, { text: '🎯 What I look for', data: 'S:search' }],
+      [{ text: '💾 Saved answers', data: 'a:l:0' }, { text: '✏️ Contact details', data: 'p:edit', ...go('p:edit') }],
+      [{ text: '📄 Replace resume', data: 'p:resume' }, { text: '🎯 What I look for', data: 'S:search', ...go('S:search') }],
       [{ text: '🧠 Fact bank', data: 'p:ach' }, { text: '📚 Resume versions', data: 'p:rv' }],
       nav(),
     ],

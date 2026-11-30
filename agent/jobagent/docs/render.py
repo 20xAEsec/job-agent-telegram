@@ -1,6 +1,7 @@
 """DOCX -> PDF (Word via docx2pdf, else LibreOffice) and PDF -> grayscale pages."""
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -8,14 +9,15 @@ import pymupdf
 
 from .plan import DocError
 
+# Word runs in a child process: its COM teardown raises RPC errors (0x800706ba/be) that would otherwise hit this process
+_WORD = "import sys; from docx2pdf import convert; convert(sys.argv[1], sys.argv[2])"
+
 
 def docx_to_pdf(src: Path, dst: Path) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
     try:
-        from docx2pdf import convert  # drives Word on Windows/macOS
-
-        convert(str(src), str(dst))
-        if dst.exists():
+        r = subprocess.run([sys.executable, "-c", _WORD, str(src), str(dst)], capture_output=True, timeout=180)
+        if r.returncode == 0 and dst.exists():
             return
     except Exception:  # noqa: BLE001 - try the next converter
         pass
