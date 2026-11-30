@@ -11,10 +11,10 @@ import type { Usage } from './agent'
 import { killTree, type Run } from './runner'
 import { DATA, log, writeJson } from './state'
 
-export type Name = 'analyze' | 'tailor_ats' | 'tailor_edit' | 'cover_letter' | 'kit' | 'revise' | 'resume_profile' | 'resume_bank' | 'followup' | 'screen'
+export type Name = 'analyze' | 'tailor_ats' | 'tailor_edit' | 'cover_letter' | 'kit' | 'revise' | 'resume_profile' | 'resume_bank' | 'followup' | 'screen' | 'scam'
 // Constants, not settings (v3 §3.2): sorting is cheap work, reading needs care, writing uses the model the user picked.
 export const MODEL: Record<Name, 'haiku' | 'sonnet' | 'write'> = {
-  screen: 'haiku', analyze: 'sonnet', resume_profile: 'sonnet', resume_bank: 'sonnet', kit: 'sonnet', followup: 'sonnet',
+  screen: 'haiku', analyze: 'sonnet', resume_profile: 'sonnet', resume_bank: 'sonnet', kit: 'sonnet', followup: 'sonnet', scam: 'sonnet',
   tailor_ats: 'write', tailor_edit: 'write', cover_letter: 'write', revise: 'write',
 }
 export const PROMPTS = join(import.meta.dir, '..', '..', 'prompts') // part of the code, not of data: never JOBAGENT_ROOT

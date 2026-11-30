@@ -280,6 +280,16 @@ describe('revise, followup and resume tasks', () => {
     expect(n.w.told[0]).toContain('no sent application')
     expect(n.w.calls.some(c => c[0] === 'llm')).toBe(false)
   })
+  test('a scam check reports the verdict; without the posting text it asks nothing', async () => {
+    const r = world({ status: 'SKIPPED', llm: n => n === 'scam' ? { ok: true, data: { verdict: 'likely_scam', signals: ['Asks for a starter-kit fee'], summary: 'Do not pay.' } } : undefined })
+    writeFileSync(join(jobDir(ID), 'posting.md'), 'text')
+    await r.pipe.scam(t('scam', {}))
+    expect(r.w.told).toEqual(['scam:Do not pay.'])
+    const n = world({ status: 'SKIPPED' })
+    await n.pipe.scam(t('scam', {}))
+    expect(n.w.told[0]).toContain("can't check it")
+    expect(n.w.calls.some(c => c[0] === 'llm')).toBe(false)
+  })
   test('a resume read shows the summary card', async () => {
     const { pipe } = world({ llm: n => n === 'resume_profile' ? { ok: true, data: { summary: { name: 'Jane' } } } : undefined })
     const shown: unknown[] = []

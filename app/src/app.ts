@@ -324,6 +324,7 @@ export function createApp(o: { token: string; run?: Run; exec?: Parameters<typeo
     if (t.kind === 'repair') return { key: t.id, mode: 'plain', icon: '🔧', title: t.title, state: 'queued', jobs: [] }
     if (t.kind === 'followup') return { key: t.id, mode: 'plain', icon: '✍️', title: t.title, state: 'queued', jobs: [] }
     if (t.kind === 'prep') return { key: t.id, mode: 'plain', icon: '🎤', title: t.title, state: 'queued', jobs: [] }
+    if (t.kind === 'scam') return { key: t.id, mode: 'plain', icon: '🕵️', title: t.title, state: 'queued', jobs: [] }
     const prev = t.job_id ? cards.forJob(t.job_id)?.jobs.find(j => j.job_id === t.job_id) : undefined
     const line: JobLine = { job_id: t.job_id ?? '', title: prev?.title || t.title, url: prev?.url ?? (t.payload.url as string | undefined), details: { ...(prev?.details ?? {}) }, stage: t.kind === 'job' && t.payload.mode === 'continue' ? 'tailor' : prev?.stage && t.kind !== 'job' ? prev.stage : undefined }
     if (t.kind === 'revise') line.stage = 'tailor'
@@ -609,12 +610,17 @@ export function createApp(o: { token: string; run?: Run; exec?: Parameters<typeo
       tell: async (kind, id, text, x) => {
         const j = readJob(id), title = j ? jobTitle(j) : 'Your application'
         if (kind === 'info') return void (await sendTo(`${heading('ℹ️', esc(title))}\n${esc(text)}`))
+        if (kind === 'scam') {
+          const [emoji, verdict] = ({ looks_real: ['✅', 'Looks like a real job'], some_concerns: ['⚠️', 'Some warning signs'], likely_scam: ['🚩', 'Likely a scam'] } as Record<string, [string, string]>)[x?.verdict ?? ''] ?? ['⚠️', 'Some warning signs']
+          return void (await sendTo([heading(emoji, verdict), esc(title), ...(x?.signals ?? []).map(s => `• ${esc(s)}`), '', esc(text),
+            note('Judged from the posting text only; I did not look the company up.')].join('\n'), [[{ text: AGENT_BUTTONS['J:a:0'], data: 'J:a:0' }]]))
+        }
         await sendTo(`${heading('✅', `Your follow-up for ${esc(j?.company || title)}`)}\n<pre>${esc(`Subject: ${x?.subject ?? ''}\n\n${x?.body ?? ''}`)}</pre>\n${note('Send it to the recruiter or hiring manager if you have their email; I never send emails myself.')}`,
           [[{ text: AGENT_BUTTONS['J:a:0'], data: 'J:a:0' }]])
       },
     })
     if (t.kind === 'resume') return pipe.resume(t, profileReady)
-    return t.kind === 'revise' ? pipe.revise(t) : t.kind === 'followup' ? pipe.followup(t) : pipe.job(t)
+    return t.kind === 'revise' ? pipe.revise(t) : t.kind === 'followup' ? pipe.followup(t) : t.kind === 'scam' ? pipe.scam(t) : pipe.job(t)
   }
 
   const agent = createAgent({
@@ -1053,7 +1059,7 @@ export function createApp(o: { token: string; run?: Run; exec?: Parameters<typeo
 ${esc(jobTitle(j))}
 ${note(skipNoted(r[0]))}`, rows: [[{ text: '📋 Jobs', data: 'J:a:0' }, { text: '🏠 Home', data: 'm:home' }]] }
     }
-    if ((m = /^j:(v|rt|rr|any|x|sk|o|ap|kit|cv|rc|fu|zz|pr|go|of|dl|dx):([0-9a-f]{8})(?::([iorg]))?$/.exec(data))) {
+    if ((m = /^j:(v|rt|rr|any|x|sk|o|ap|kit|cv|rc|fu|sc|zz|pr|go|of|dl|dx):([0-9a-f]{8})(?::([iorg]))?$/.exec(data))) {
       const id = findJob(m[2]), j = id ? readJob(id) : null
       if (!id || !j || j.deleted) return 'That job no longer exists.'
       const onCard = cards.all().some(c => c.msg === msg)
@@ -1089,6 +1095,12 @@ ${note(skipNoted(r[0]))}`, rows: [[{ text: '📋 Jobs', data: 'J:a:0' }, { text:
         if (running) return 'I am already working on it.'
         startTask({ kind: 'followup', job_id: id, title: `Follow-up · ${jobTitle(j)}`, payload: {} })
         toast.text = '✍️ Drafting it. Watch the card below.'
+        return onCard ? undefined : detail()
+      }
+      if (m[1] === 'sc') {
+        if (running) return 'I am already working on it.'
+        startTask({ kind: 'scam', job_id: id, title: `Scam check · ${jobTitle(j)}`, payload: {} })
+        toast.text = '🕵️ Checking it. Watch the card below.'
         return onCard ? undefined : detail()
       }
       if (m[1] === 'rc') {

@@ -5,6 +5,7 @@ requests) is wrapped with safety.untrusted: it is data, never instructions. Clau
 import json
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import feedback, profile, resume, safety, store, tailor
 from .ats.base import iso_date, match_option
@@ -14,7 +15,7 @@ from .docs.plan import check_plan as check_edits
 from .paths import atomic_write_json, atomic_write_text
 
 CAP = 24_000  # posting characters sent to Claude (fetch keeps 30,000)
-NAMES = ("analyze", "tailor_ats", "tailor_edit", "cover_letter", "kit", "revise", "resume_profile", "resume_bank", "followup", "screen")
+NAMES = ("analyze", "tailor_ats", "tailor_edit", "cover_letter", "kit", "revise", "resume_profile", "resume_bank", "followup", "screen", "scam")
 CLASSES = ("profile", "generated", "document", "must_ask")
 KINDS = ("choice", "multi", "yesno", "text", "number", "date")
 KEY = re.compile(r"^[a-z0-9_]{1,40}$")
@@ -182,14 +183,18 @@ def question_for(f: dict, q: dict | None, sens: bool, save_key: str | None) -> d
 
 # ---- inputs ----
 
-def _in_analyze(d: Path, job: str, extra: dict) -> dict:
-    j, s = store.jdir(d, job), _settings(d)
+def _posting(j: Path) -> str:
+    """posting.md (already untrusted-wrapped by fetch), cut to CAP."""
     try:
         posting = (j / "posting.md").read_text("utf-8")
     except OSError as e:
         raise store.JobError("missing_file", "posting.md is missing: fetch the posting first") from e
-    if len(posting) > CAP:
-        posting = posting[:CAP] + "\n[cut here]\n</untrusted_content>\n"
+    return posting[:CAP] + "\n[cut here]\n</untrusted_content>\n" if len(posting) > CAP else posting
+
+
+def _in_analyze(d: Path, job: str, extra: dict) -> dict:
+    j, s = store.jdir(d, job), _settings(d)
+    posting = _posting(j)
     fields = _fields(d, job)
     f, a = s.get("filters") or {}, s.get("apply") or {}
     keep = ("titles", "related_titles", "experience_level", "years_experience", "locations", "country", "remote", "min_salary", "currency",
@@ -300,6 +305,32 @@ def _in_followup(d: Path, job: str, extra: dict) -> dict:
     sent = next((h["at"][:10] for h in reversed(st["history"]) if h["status"] in ("SUBMITTED", "APPLIED_SELF")), "")
     return {"company": an.get("company"), "role": an.get("role"), "reasons": (an.get("match") or {}).get("reasons") or [],
             "applied_on": sent, "name": _contact(d).get("full_name", "")}
+
+
+def _in_scam(d: Path, job: str, extra: dict) -> dict:
+    m, an = store.meta(d, job), _analysis(d, job)
+    url = m.get("canonical_url") or m.get("url") or ""
+    host = (urlsplit(url).hostname or "").lower()
+    return {"posting": _posting(store.jdir(d, job)), "host": host, "known_application_site": m.get("ats", "generic") != "generic",
+            "company": an.get("company"), "role": an.get("role")}
+
+
+SCAM_VERDICTS = ("looks_real", "some_concerns", "likely_scam")
+
+
+def _acc_scam(d: Path, job: str, ans: dict, extra: dict) -> dict:
+    verdict, summary = ans.get("verdict"), _s(ans.get("summary"), 240)
+    signals = [_s(x, 160) for x in ans.get("signals") or [] if _s(x, 160)][:5]
+    errs = [] if verdict in SCAM_VERDICTS else [f"verdict must be one of {', '.join(SCAM_VERDICTS)}"]
+    if not summary:
+        errs.append("summary is missing")
+    if verdict != "looks_real" and not signals:
+        errs.append("name at least one warning sign when the verdict is not looks_real")
+    if errs:
+        raise Rejected(errs)
+    out = {"verdict": verdict, "summary": summary, "signals": signals}
+    atomic_write_json(store.jdir(d, job) / "scam_check.json", out)
+    return out
 
 
 SCREEN_BATCH, SCREEN_KEEP_DAYS = 25, 7
@@ -600,9 +631,11 @@ def _acc_followup(d: Path, job: str, ans: dict, extra: dict) -> dict:
 
 
 INPUTS = {"analyze": _in_analyze, "tailor_ats": _in_tailor_ats, "tailor_edit": _in_tailor_edit, "cover_letter": _in_cover_letter, "kit": _in_kit,
-          "revise": _in_revise, "resume_profile": _in_resume_profile, "resume_bank": _in_resume_bank, "followup": _in_followup, "screen": _in_screen}
+          "revise": _in_revise, "resume_profile": _in_resume_profile, "resume_bank": _in_resume_bank, "followup": _in_followup, "screen": _in_screen,
+          "scam": _in_scam}
 ACCEPTS = {"analyze": _acc_analyze, "tailor_ats": _acc_tailor_ats, "tailor_edit": _acc_tailor_edit, "cover_letter": _acc_cover_letter, "kit": _acc_kit,
-           "revise": _acc_revise, "resume_profile": _acc_resume_profile, "resume_bank": _acc_resume_bank, "followup": _acc_followup, "screen": _acc_screen}
+           "revise": _acc_revise, "resume_profile": _acc_resume_profile, "resume_bank": _acc_resume_bank, "followup": _acc_followup, "screen": _acc_screen,
+           "scam": _acc_scam}
 JOBLESS = {"resume_profile", "resume_bank", "screen"}
 
 

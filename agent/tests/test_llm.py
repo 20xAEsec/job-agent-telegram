@@ -176,6 +176,18 @@ def test_cover_letter_kit_and_followup_checks(d):
     assert not accept(d, "followup", jid, {"subject": "Thanks", "body": "word " * 121})["ok"]
 
 
+def test_scam_check_input_and_answer_checks(d):
+    jid = scored(d)
+    inp = json.loads(open(llm.build_input(d, "scam", jid)["file"], encoding="utf-8").read())
+    assert inp["posting"].lstrip().startswith("<untrusted_content") and inp["known_application_site"] is True and inp["host"].endswith("greenhouse.io")
+    assert "profile" not in inp and "saved_answers" not in inp  # nothing of the user's goes into this call
+    assert not accept(d, "scam", jid, {"verdict": "fine", "signals": [], "summary": "ok"})["ok"]
+    assert not accept(d, "scam", jid, {"verdict": "likely_scam", "signals": [], "summary": "Do not pay."})["ok"]  # a scam verdict names a sign
+    r = accept(d, "scam", jid, {"verdict": "likely_scam", "signals": ["Asks for a $200 starter kit"], "summary": "Do not pay."})
+    assert r["ok"] and r["verdict"] == "likely_scam"
+    assert json.loads((store.jdir(d, jid) / "scam_check.json").read_text("utf-8"))["signals"] == ["Asks for a $200 starter kit"]
+
+
 def test_revise_never_changes_a_private_answer(d):
     jid = scored(d)
     assert accept(d, "analyze", jid, answer())["ok"]

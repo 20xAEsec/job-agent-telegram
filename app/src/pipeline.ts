@@ -17,7 +17,7 @@ export type PipeDeps = {
   progress: (a: { job_id: string; stage?: Stage; title?: string; url?: string; detail?: string }) => void
   ask: (a: { batch_id: string; job_id: string; title: string; questions: Question[] }) => Promise<void>
   review: (jobId: string) => Promise<unknown>
-  tell: (kind: 'info' | 'followup', jobId: string, text: string, extra?: { subject?: string; body?: string }) => Promise<void>
+  tell: (kind: 'info' | 'followup' | 'scam', jobId: string, text: string, extra?: { subject?: string; body?: string; verdict?: string; signals?: string[] }) => Promise<void>
   formExists: (batchId: string) => boolean
   settings: () => Settings
   live: CodeLive
@@ -326,6 +326,16 @@ export function createPipeline(d: PipeDeps) {
     return DONE
   }
 
+  async function scam(t: Task): Promise<Outcome> {
+    const id = t.job_id!
+    if (!existsSync(join(jobDir(id), 'posting.md'))) { await d.tell('info', id, "I don't have this posting's text saved, so I can't check it. Open the posting and look for the warning signs: fees, chat-app interviews, requests for bank details."); return DONE }
+    doing('Checking whether this job looks real')
+    const r = need(await d.llm('scam', id))
+    if (!r) { await d.tell('info', id, "I couldn't check this one. Try again in a little while."); return DONE }
+    await d.tell('scam', id, r.summary, { verdict: r.verdict, signals: r.signals })
+    return DONE
+  }
+
   // `profileReady` shows the profile card (onboarding); a `bank` task only indexes the resume lines (v3 P1).
   async function resume(t: Task, profileReady: (summary: unknown) => string | null): Promise<Outcome> {
     if (t.payload.bank) {
@@ -344,6 +354,7 @@ export function createPipeline(d: PipeDeps) {
     job: (t: Task) => wrap(() => job(t)),
     revise: (t: Task) => wrap(() => revise(t)),
     followup: (t: Task) => wrap(() => followup(t)),
+    scam: (t: Task) => wrap(() => scam(t)),
     resume: (t: Task, profileReady: (summary: unknown) => string | null) => wrap(() => resume(t, profileReady)),
   }
 }

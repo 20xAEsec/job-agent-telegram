@@ -11,7 +11,7 @@ import { authText, LIMIT_RE, usageOf } from './llm'
 import { killHelpers, killTree } from './runner'
 import { DATA, ROOT, loadSettings, log, logError, readJson, writeJson } from './state'
 
-export type Kind = 'chat' | 'resume' | 'job' | 'revise' | 'discover' | 'repair' | 'followup' | 'prep'
+export type Kind = 'chat' | 'resume' | 'job' | 'revise' | 'discover' | 'repair' | 'followup' | 'prep' | 'scam'
 export type Lane = 'work' | 'chat'
 export type Task = {
   id: string; kind: Kind; title: string; payload: Record<string, unknown>
@@ -26,8 +26,8 @@ export type Outcome = {
 }
 type Exec = (args: string[], env: Record<string, string>, onLine: (l: string) => void) => { pid?: number; done: Promise<{ code: number; stderr: string }> }
 // The app runs these itself (v4): code steps plus tool-less Claude calls. Chat, repair, prep and discover stay Claude sessions.
-export type CodeKind = 'job' | 'resume' | 'revise' | 'followup'
-export const CODE_KINDS = new Set<Kind>(['job', 'resume', 'revise', 'followup'] satisfies CodeKind[])
+export type CodeKind = 'job' | 'resume' | 'revise' | 'followup' | 'scam'
+export const CODE_KINDS = new Set<Kind>(['job', 'resume', 'revise', 'followup', 'scam'] satisfies CodeKind[])
 export type CodeLive = { doing: (text: string) => void; pid: (pid?: number) => void; cancelled: () => boolean }
 
 const FILE = join(DATA, 'tasks.json')

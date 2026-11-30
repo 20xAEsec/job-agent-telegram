@@ -457,6 +457,7 @@ export function jobPage(j: Job, x: { running: boolean; hasForm: boolean; outcome
     act.push(Object.entries(OUTCOMES).slice(2).map(([k, v]) => ({ text: `${x.outcome === v ? '◉ ' : ''}${OUTCOME_LABEL[v]}`, data: `j:o:${c}:${k}` })))
   }
   if (x.resume) act.push([{ text: '📄 Job Resume', data: `j:cv:${c}` }])
+  if (!x.running && j.url) act.push([{ text: '🕵️ Is this a scam?', data: `j:sc:${c}` }])
   const links: Btn[] = [...(j.url ? [{ text: '🔗 Posting', url: j.url }] : [])]
   if (!st.done && j.status !== 'APPROVED' && j.status !== 'SUBMITTING' && !x.running) links.push({ text: '⏭ Skip it', data: `j:sk:${c}` })
   if (!x.running && j.status !== 'APPROVED' && j.status !== 'SUBMITTING') links.push({ text: '🗑 Delete', data: `j:dl:${c}` })

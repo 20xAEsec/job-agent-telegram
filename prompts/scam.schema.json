@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["verdict", "signals", "summary"],
+  "properties": {
+    "verdict": {"type": "string", "enum": ["looks_real", "some_concerns", "likely_scam"]},
+    "signals": {"type": "array", "items": {"type": "string"}, "maxItems": 5},
+    "summary": {"type": "string"}
+  }
+}
